@@ -458,3 +458,52 @@ def test_post_debate_persists_and_returns_500_on_db_write_failure() -> None:
                 assert fail.json()["error_code"] == "database_write_error"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_debate_history_search_and_filters_escape_wildcards() -> None:
+    factory = get_session_factory()
+    with factory() as s:
+        save_debate(
+            s,
+            _sample_debate(
+                "DBT-flt001",
+                question="Does solar energy cut 50% of coal emissions?",
+                overall_status="completed_with_limitations",
+            ),
+        )
+        save_debate(
+            s,
+            _sample_debate(
+                "DBT-flt002",
+                question="Does aerobic exercise lower blood pressure?",
+                overall_status="partial",
+            ),
+        )
+
+    limiter = SlidingWindowRateLimiter(max_requests=50, window_seconds=60)
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        with TestClient(app) as tc:
+            # Literal % must match only the question containing '%'
+            pct = tc.get("/api/v1/debates?search=50%25")
+            assert pct.status_code == 200
+            assert pct.json()["total"] == 1
+            assert pct.json()["items"][0]["debate_id"] == "DBT-flt001"
+
+            # Filter by status
+            st = tc.get("/api/v1/debates?status=partial")
+            assert st.status_code == 200
+            assert st.json()["total"] == 1
+            assert st.json()["items"][0]["debate_id"] == "DBT-flt002"
+
+            # Filter by verdict
+            vd = tc.get("/api/v1/debates?verdict=accepted")
+            assert vd.status_code == 200
+            assert vd.json()["total"] == 2
+
+            # Empty match
+            none = tc.get("/api/v1/debates?search=quantum+bananas")
+            assert none.status_code == 200
+            assert none.json()["total"] == 0
+    finally:
+        app.dependency_overrides.clear()

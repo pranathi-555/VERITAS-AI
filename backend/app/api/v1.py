@@ -323,11 +323,31 @@ def list_saved_debates(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     sort: Literal["newest", "oldest"] = Query(default="newest"),
+    search: str | None = Query(default=None, max_length=200),
+    status: Literal["completed", "completed_with_limitations", "partial", "failed"] | None = Query(default=None),
+    verdict: Literal[
+        "accepted",
+        "rejected",
+        "contested",
+        "unresolved",
+        "insufficient_evidence",
+        "mixed",
+        "no_claims",
+        "failed",
+    ] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     req_id = _request_id_from(request)
     try:
-        return list_debates(db, limit=limit, offset=offset, sort=sort)
+        return list_debates(
+            db,
+            limit=limit,
+            offset=offset,
+            sort=sort,
+            search=search,
+            status=status,
+            verdict=verdict,
+        )
     except DatabaseError as err:
         return _db_error_response(err, req_id)
 

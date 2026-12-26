@@ -1,11 +1,14 @@
 import {
   ArrowRight,
   BrainCircuit,
+  ChevronLeft,
+  ChevronRight,
   History,
   Loader2,
   PlusCircle,
   RefreshCw,
   Scale,
+  Search,
   SearchCheck,
   ShieldAlert,
 } from 'lucide-react';
@@ -21,12 +24,24 @@ import type {
 } from '../types/api';
 import { formatUtcTime, humanizeLabel } from '../utils/format';
 
+export interface HistoryQueryState {
+  search: string;
+  status: string;
+  verdict: string;
+  sort: 'newest' | 'oldest';
+  offset: number;
+  limit: number;
+}
+
 interface DashboardPageProps {
   healthState: BackendHealthState;
   history: PersistedDebateSummary[];
   historyTotal: number;
+  historyHasMore: boolean;
   historyLoading: boolean;
   historyError: ApiError | null;
+  historyQuery: HistoryQueryState;
+  onUpdateHistoryQuery: (patch: Partial<HistoryQueryState>) => void;
   onRefreshHistory: () => void;
   onOpenDebate: (debateId: string) => void;
   onNavigate: (route: AppRoute) => void;
@@ -56,13 +71,23 @@ export function DashboardPage({
   healthState,
   history,
   historyTotal,
+  historyHasMore,
   historyLoading,
   historyError,
+  historyQuery,
+  onUpdateHistoryQuery,
   onRefreshHistory,
   onOpenDebate,
   onNavigate,
 }: DashboardPageProps) {
   const ready = healthState.status === 'online' && Boolean(healthState.health?.gemini_configured);
+  const hasFilters =
+    Boolean(historyQuery.search.trim()) ||
+    historyQuery.status !== 'all' ||
+    historyQuery.verdict !== 'all';
+
+  const rangeStart = historyTotal === 0 ? 0 : historyQuery.offset + 1;
+  const rangeEnd = Math.min(historyQuery.offset + history.length, historyTotal);
 
   const agents = [
     {
@@ -107,14 +132,14 @@ export function DashboardPage({
             Intelligence Overview
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Live backend readiness and persisted SQLite debate history.
+            Live backend readiness and searchable SQLite debate history.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => onNavigate('new-debate')}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(79,70,229,0.3)] transition hover:from-blue-500 hover:to-violet-500"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(79,70,229,0.28)] transition hover:from-blue-500 hover:to-violet-500"
         >
           <PlusCircle className="h-4 w-4" aria-hidden="true" />
           New Debate
@@ -129,7 +154,7 @@ export function DashboardPage({
               <span
                 className={`h-2.5 w-2.5 rounded-full ${
                   healthState.status === 'online'
-                    ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]'
+                    ? 'bg-emerald-400'
                     : healthState.status === 'checking'
                       ? 'bg-cyan-400 animate-pulse'
                       : 'bg-rose-400'
@@ -206,7 +231,7 @@ export function DashboardPage({
         </div>
       </section>
 
-      {/* Real API-backed SQLite debate history */}
+      {/* Searchable, filterable, paginated SQLite debate history */}
       <section aria-label="Debate history">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -215,7 +240,7 @@ export function DashboardPage({
             </h2>
             <p className="text-xs text-slate-500">
               {historyTotal > 0
-                ? `${historyTotal} saved debate(s) in SQLite — reopening never calls Gemini or Tavily.`
+                ? `${historyTotal} matching debate(s) in SQLite — reopening never calls Gemini or Tavily.`
                 : 'Backed by local SQLite database — click any saved debate to reopen its original audit trail.'}
             </p>
           </div>
@@ -233,6 +258,71 @@ export function DashboardPage({
           </button>
         </div>
 
+        {/* Search, filter, and sort controls */}
+        <div className="glass-panel mb-4 grid gap-3 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="relative lg:col-span-5">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Search debate history"
+              value={historyQuery.search}
+              onChange={(e) => onUpdateHistoryQuery({ search: e.target.value, offset: 0 })}
+              placeholder="Search by debate question…"
+              className="w-full rounded-xl border border-slate-700/80 bg-[#050a1a] py-2 pr-3 pl-9 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400/60 focus:outline-none"
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <select
+              aria-label="Filter by debate status"
+              value={historyQuery.status}
+              onChange={(e) => onUpdateHistoryQuery({ status: e.target.value, offset: 0 })}
+              className="w-full rounded-xl border border-slate-700/80 bg-[#050a1a] px-3 py-2 text-xs text-slate-100 focus:border-cyan-400/60 focus:outline-none"
+            >
+              <option value="all">All statuses</option>
+              <option value="completed">Completed</option>
+              <option value="completed_with_limitations">With limitations</option>
+              <option value="partial">Partial</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+          <div className="lg:col-span-3">
+            <select
+              aria-label="Filter by overall verdict"
+              value={historyQuery.verdict}
+              onChange={(e) => onUpdateHistoryQuery({ verdict: e.target.value, offset: 0 })}
+              className="w-full rounded-xl border border-slate-700/80 bg-[#050a1a] px-3 py-2 text-xs text-slate-100 focus:border-cyan-400/60 focus:outline-none"
+            >
+              <option value="all">All verdicts</option>
+              <option value="accepted">Accepted</option>
+              <option value="rejected">Rejected</option>
+              <option value="contested">Contested</option>
+              <option value="unresolved">Unresolved</option>
+              <option value="insufficient_evidence">Insufficient evidence</option>
+              <option value="mixed">Mixed</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+          <div className="lg:col-span-2">
+            <select
+              aria-label="Sort debate history"
+              value={historyQuery.sort}
+              onChange={(e) =>
+                onUpdateHistoryQuery({
+                  sort: e.target.value === 'oldest' ? 'oldest' : 'newest',
+                  offset: 0,
+                })
+              }
+              className="w-full rounded-xl border border-slate-700/80 bg-[#050a1a] px-3 py-2 text-xs text-slate-100 focus:border-cyan-400/60 focus:outline-none"
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </div>
+        </div>
+
         {historyLoading && history.length === 0 ? (
           <div
             role="status"
@@ -246,10 +336,23 @@ export function DashboardPage({
         ) : history.length === 0 ? (
           <EmptyState
             icon={History}
-            title="No saved debates yet"
-            description="VERITAS AI stores completed and partial debates in SQLite without displaying fake history. Launch a debate to build your verifiable archive."
-            actionLabel="Start Your First Debate"
-            onAction={() => onNavigate('new-debate')}
+            title={hasFilters ? 'No debates match your filters' : 'No saved debates yet'}
+            description={
+              hasFilters
+                ? 'Try clearing your search term or switching the status/verdict filters.'
+                : 'VERITAS AI stores completed and partial debates in SQLite without displaying fake history. Launch a debate to build your verifiable archive.'
+            }
+            actionLabel={hasFilters ? 'Clear Filters' : 'Start Your First Debate'}
+            onAction={() =>
+              hasFilters
+                ? onUpdateHistoryQuery({
+                    search: '',
+                    status: 'all',
+                    verdict: 'all',
+                    offset: 0,
+                  })
+                : onNavigate('new-debate')
+            }
           />
         ) : (
           <div className="space-y-3">
@@ -298,6 +401,41 @@ export function DashboardPage({
                 <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
               </button>
             ))}
+
+            {/* Pagination bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-400">
+              <span className="font-[family-name:var(--font-mono)]">
+                Showing {rangeStart}–{rangeEnd} of {historyTotal}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={historyQuery.offset === 0 || historyLoading}
+                  onClick={() =>
+                    onUpdateHistoryQuery({
+                      offset: Math.max(0, historyQuery.offset - historyQuery.limit),
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/70 px-3 py-1.5 font-semibold text-slate-200 transition hover:border-cyan-400/40 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={!historyHasMore || historyLoading}
+                  onClick={() =>
+                    onUpdateHistoryQuery({
+                      offset: historyQuery.offset + historyQuery.limit,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/70 px-3 py-1.5 font-semibold text-slate-200 transition hover:border-cyan-400/40 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>

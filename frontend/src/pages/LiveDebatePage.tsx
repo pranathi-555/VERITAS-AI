@@ -1,5 +1,6 @@
 import {
   Activity,
+  Archive,
   BrainCircuit,
   Clock,
   Globe,
@@ -7,6 +8,7 @@ import {
   Scale,
   SearchCheck,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -22,6 +24,8 @@ import { formatLatency, formatUtcTime, humanizeLabel } from '../utils/format';
 interface LiveDebatePageProps {
   debate: DebateResponse | null;
   isLoading: boolean;
+  loadingMode?: 'live' | 'reopened';
+  debateSource?: 'live' | 'reopened' | null;
   error: ApiError | null;
   onRetry?: () => void;
   onNavigate: (route: AppRoute) => void;
@@ -38,11 +42,14 @@ const STAGE_ICON = {
 export function LiveDebatePage({
   debate,
   isLoading,
+  loadingMode = 'live',
+  debateSource = null,
   error,
   onRetry,
   onNavigate,
 }: LiveDebatePageProps) {
   if (isLoading) {
+    const isReopening = loadingMode === 'reopened';
     return (
       <div
         className="glass-panel flex flex-col items-center justify-center rounded-3xl px-6 py-20 text-center"
@@ -53,16 +60,25 @@ export function LiveDebatePage({
           <Loader2 className="h-7 w-7 animate-spin text-cyan-300" aria-hidden="true" />
         </div>
         <h2 className="mt-6 font-[family-name:var(--font-display)] text-2xl font-semibold text-white">
-          Executing Multi-Agent Debate…
+          {isReopening ? 'Loading Saved Debate from SQLite…' : 'Executing Multi-Agent Debate…'}
         </h2>
         <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-400">
-          The backend runs <strong className="text-slate-200">Researcher</strong> →{' '}
-          <strong className="text-slate-200">Optional Web Retrieval</strong> →{' '}
-          <strong className="text-slate-200">Challenger</strong> →{' '}
-          <strong className="text-slate-200">Evidence Auditor</strong> →{' '}
-          <strong className="text-slate-200">Deterministic Consensus</strong> sequentially
-          inside one HTTP request (not streamed). Actual results and latencies will appear as
-          soon as the response completes.
+          {isReopening ? (
+            <>
+              Restoring the original claims, evidence, assessments, verdicts, and audit trail
+              directly from the database. <strong className="text-slate-200">Zero Gemini or Tavily calls</strong> are made.
+            </>
+          ) : (
+            <>
+              The backend runs <strong className="text-slate-200">Researcher</strong> →{' '}
+              <strong className="text-slate-200">Optional Web Retrieval</strong> →{' '}
+              <strong className="text-slate-200">Challenger</strong> →{' '}
+              <strong className="text-slate-200">Evidence Auditor</strong> →{' '}
+              <strong className="text-slate-200">Deterministic Consensus</strong> sequentially
+              inside one HTTP request (not streamed). Actual results and latencies will appear as
+              soon as the response completes.
+            </>
+          )}
         </p>
       </div>
     );
@@ -101,6 +117,17 @@ export function LiveDebatePage({
               {debate.debate_id}
             </span>
             <OverallStatusBadge status={debate.overall_status} />
+            {debateSource === 'reopened' ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-500/40 bg-slate-800/80 px-2.5 py-0.5 text-xs font-semibold text-slate-200">
+                <Archive className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+                Saved Archive · Reopened
+              </span>
+            ) : debateSource === 'live' ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                Live Execution
+              </span>
+            ) : null}
             {debate.adversarial_mode_enabled && (
               <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 text-xs font-semibold text-violet-200">
                 Adversarial Test Mode
@@ -137,11 +164,16 @@ export function LiveDebatePage({
 
       {/* Sequential execution timeline */}
       <section className="glass-panel rounded-2xl p-6" aria-label="Execution timeline">
-        <h2 className="font-[family-name:var(--font-display)] text-lg font-semibold text-white">
-          Sequential Execution Timeline
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-[family-name:var(--font-display)] text-lg font-semibold text-white">
+            Sequential Execution Timeline
+          </h2>
+          <span className="font-[family-name:var(--font-mono)] text-[10px] tracking-wider text-slate-400 uppercase">
+            Strict sequential order · not simultaneous
+          </span>
+        </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {debate.execution_timeline.map((stage) => {
+          {debate.execution_timeline.map((stage, idx) => {
             const Icon = STAGE_ICON[stage.stage_name] ?? Activity;
             return (
               <div
@@ -149,7 +181,12 @@ export function LiveDebatePage({
                 className="rounded-xl border border-slate-800/80 bg-[#050a1a]/80 p-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Icon className="h-4 w-4 text-cyan-300" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="font-[family-name:var(--font-mono)] text-[10px] font-semibold text-slate-500">
+                      0{idx + 1}
+                    </span>
+                    <Icon className="h-4 w-4 text-cyan-300" aria-hidden="true" />
+                  </span>
                   <StageStatusBadge status={stage.status} />
                 </div>
                 <p className="mt-3 text-sm font-semibold text-slate-100">

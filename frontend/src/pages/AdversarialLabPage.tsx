@@ -48,7 +48,7 @@ export function AdversarialLabPage({
         </button>
       </div>
 
-      {/* Explicit disclaimer */}
+      {/* Explicit disclaimer & 4-step workflow guide */}
       <div className="flex items-start gap-3 rounded-2xl border border-violet-500/30 bg-violet-950/25 p-5">
         <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-violet-300" aria-hidden="true" />
         <div className="text-sm text-violet-100">
@@ -65,6 +65,24 @@ export function AdversarialLabPage({
         </div>
       </div>
 
+      {/* How Adversarial Mode Works */}
+      <section aria-label="How adversarial mode works" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { step: '01', title: 'Inject Synthetic Claim', text: 'Appends a clearly labeled test claim without altering your question.' },
+          { step: '02', title: 'Challenger Critiques', text: 'Independently flags assumptions, flaws, or contradictions.' },
+          { step: '03', title: 'Auditor Checks Evidence', text: 'Evaluates only real supplied or retrieved sources — never invents proof.' },
+          { step: '04', title: 'Rule-Backed Verdict', text: 'Insufficient evidence stays insufficient — never auto-rejected.' },
+        ].map((item) => (
+          <div key={item.step} className="glass-panel rounded-2xl p-4">
+            <span className="font-[family-name:var(--font-mono)] text-[10px] font-semibold text-violet-300">
+              STEP {item.step}
+            </span>
+            <h2 className="mt-1.5 text-sm font-semibold text-slate-100">{item.title}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-400">{item.text}</p>
+          </div>
+        ))}
+      </section>
+
       {!record ? (
         <EmptyState
           icon={FlaskConical}
@@ -75,7 +93,10 @@ export function AdversarialLabPage({
         />
       ) : (
         <div className="space-y-5">
-          <article className="glass-panel rounded-2xl border-violet-500/30 p-6">
+          <article className="glass-panel rounded-2xl border-2 border-dashed border-violet-500/45 p-6">
+            <p className="mb-3 font-[family-name:var(--font-mono)] text-[10px] font-semibold tracking-[0.18em] text-violet-300 uppercase">
+              SYNTHETIC TEST INPUT · NOT AN ESTABLISHED FACT
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 font-[family-name:var(--font-mono)] text-xs font-semibold text-violet-200">

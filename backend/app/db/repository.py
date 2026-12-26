@@ -413,20 +413,40 @@ def list_debates(
     limit: int = 20,
     offset: int = 0,
     sort: str = "newest",
+    search: str | None = None,
+    status: str | None = None,
+    verdict: str | None = None,
 ) -> DebateListResponse:
-    """Return a paginated, predictably sorted list of saved debates."""
+    """Return a paginated, filtered, predictably sorted list of saved debates."""
     order_clause = (
         (DebateRecord.created_at.asc(), DebateRecord.debate_id.asc())
         if sort == "oldest"
         else (DebateRecord.created_at.desc(), DebateRecord.debate_id.desc())
     )
+    filters = []
+    if search and search.strip():
+        escaped = (
+            search.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        filters.append(DebateRecord.question.ilike(f"%{escaped}%", escape="\\"))
+    if status and status.strip():
+        filters.append(DebateRecord.overall_status == status.strip())
+    if verdict and verdict.strip():
+        filters.append(DebateRecord.overall_verdict == verdict.strip())
+
     try:
-        total = session.scalar(select(func.count()).select_from(DebateRecord)) or 0
+        count_stmt = select(func.count()).select_from(DebateRecord)
+        rows_stmt = select(DebateRecord)
+        if filters:
+            count_stmt = count_stmt.where(*filters)
+            rows_stmt = rows_stmt.where(*filters)
+
+        total = session.scalar(count_stmt) or 0
         rows = session.scalars(
-            select(DebateRecord)
-            .order_by(*order_clause)
-            .limit(limit)
-            .offset(offset)
+            rows_stmt.order_by(*order_clause).limit(limit).offset(offset)
         ).all()
 
         items: list[PersistedDebateSummary] = []

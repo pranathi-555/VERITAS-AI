@@ -107,6 +107,17 @@ export function EvidenceExplorerPage({ debate, onNavigate }: EvidenceExplorerPag
         <div className="space-y-4">
           {debate.evidence_assessments.map((item) => {
             const safeUrl = isSafeHttpUrl(item.url) ? item.url! : null;
+            const matchingSrc = retrievedSources.find((s) => s.evidence_id === item.evidence_id);
+            const rawCanonical = item.canonical_url ?? matchingSrc?.canonical_url;
+            const safeCanonical = isSafeHttpUrl(rawCanonical) ? rawCanonical! : null;
+            const originalUrl =
+              matchingSrc && isSafeHttpUrl(matchingSrc.original_url)
+                ? matchingSrc.original_url
+                : safeUrl;
+            const showCanonicalSeparately =
+              safeCanonical && originalUrl && safeCanonical !== originalUrl;
+            const relevance = matchingSrc?.relevance_score;
+            const retrievedAt = item.retrieved_at ?? matchingSrc?.retrieved_at;
             const exBadge = extractionBadge(item);
             const isWeb = item.provenance === 'web_retrieved';
 
@@ -139,6 +150,14 @@ export function EvidenceExplorerPage({ debate, onNavigate }: EvidenceExplorerPag
                     >
                       {exBadge.label}
                     </span>
+                    {typeof relevance === 'number' && (
+                      <span
+                        className="rounded-full border border-slate-700 bg-slate-900/80 px-2.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] text-slate-300"
+                        title="Provider search relevance score (not factual truth probability)"
+                      >
+                        Relevance: {relevance.toFixed(2)}
+                      </span>
+                    )}
                   </div>
                   <AuditStatusBadge status={item.verification_status} />
                 </div>
@@ -154,18 +173,34 @@ export function EvidenceExplorerPage({ debate, onNavigate }: EvidenceExplorerPag
                     </span>
                   )}
                   {item.published_date && <span>Published: {item.published_date}</span>}
+                  {retrievedAt && (
+                    <span>Retrieved: {new Date(retrievedAt).toLocaleString()}</span>
+                  )}
                 </div>
 
-                {safeUrl && (
+                {originalUrl && (
                   <a
-                    href={safeUrl}
+                    href={originalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-1.5 inline-flex items-center gap-1.5 break-all font-[family-name:var(--font-mono)] text-xs text-cyan-300 hover:underline"
                   >
-                    {safeUrl}
+                    {originalUrl}
                     <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                   </a>
+                )}
+                {showCanonicalSeparately && (
+                  <p className="mt-1 break-all font-[family-name:var(--font-mono)] text-[11px] text-slate-500">
+                    Canonical:{' '}
+                    <a
+                      href={safeCanonical}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-400 underline hover:text-cyan-300"
+                    >
+                      {safeCanonical}
+                    </a>
+                  </p>
                 )}
 
                 <div className="mt-4 rounded-xl border border-slate-800/80 bg-[#050a1a]/80 p-4">

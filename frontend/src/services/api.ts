@@ -295,12 +295,24 @@ export async function fetchDebateHistory(options?: {
   limit?: number;
   offset?: number;
   sort?: 'newest' | 'oldest';
+  search?: string;
+  status?: string;
+  verdict?: string;
 }): Promise<DebateListResponse> {
   const params = new URLSearchParams({
-    limit: String(options?.limit ?? 20),
+    limit: String(options?.limit ?? 10),
     offset: String(options?.offset ?? 0),
     sort: options?.sort ?? 'newest',
   });
+  if (options?.search && options.search.trim()) {
+    params.set('search', options.search.trim());
+  }
+  if (options?.status && options.status !== 'all') {
+    params.set('status', options.status);
+  }
+  if (options?.verdict && options.verdict !== 'all') {
+    params.set('verdict', options.verdict);
+  }
   const response = await fetchWithTimeout(
     `${getApiBaseUrl()}/api/v1/debates?${params.toString()}`,
     { method: 'GET', headers: { Accept: 'application/json' } },

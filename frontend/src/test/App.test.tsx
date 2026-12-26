@@ -373,11 +373,13 @@ describe('VERITAS AI Frontend', () => {
     expect(screen.getByText('RULE-ACCEPT-SUPPORTED')).toBeInTheDocument();
     expect(screen.getByText('RULE-INSUFFICIENT-NO-EVIDENCE')).toBeInTheDocument();
     expect(screen.getByText(/SYNTHETIC TEST DATA/i)).toBeInTheDocument();
+    expect(screen.getByText('Supports: EV-001')).toBeInTheDocument();
 
     // Adversarial Lab
     await user.click(screen.getAllByRole('button', { name: /Adversarial Lab/i })[0]);
     expect(screen.getByText('SYNTHETIC_ADVERSARIAL_TEST_CLAIM')).toBeInTheDocument();
     expect(screen.getByText(/^Not Accepted Without Evidence$/i)).toBeInTheDocument();
+    expect(screen.getByText(/How Adversarial Mode Works|Inject Synthetic Claim/i)).toBeInTheDocument();
   });
 
   it('displays readable API error message on 429 rate limiting and supports retry', async () => {
@@ -847,6 +849,100 @@ describe('VERITAS AI Frontend', () => {
     await user.click(screen.getByRole('button', { name: /Command Center/i }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/Database read failed\./i);
+    });
+  });
+
+  it('supports Dashboard search, status/verdict filter, sort, pagination, and distinguishes reopened debates', async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify(MOCK_HEALTH), { status: 200 });
+      }
+      if (url.includes('/api/v1/debates?')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                debate_id: 'DBT-pg001',
+                request_id: 'r1',
+                question: 'Solar energy lifecycle emissions?',
+                overall_status: 'completed_with_limitations',
+                overall_verdict: 'accepted',
+                adversarial_enabled: false,
+                retrieval_enabled: true,
+                claim_count: 1,
+                evidence_count: 1,
+                unassigned_evidence_count: 0,
+                consensus_summary: { accepted: 1 },
+                created_at: '2026-12-26T12:00:00+00:00',
+                updated_at: '2026-12-26T12:00:05+00:00',
+              },
+            ],
+            total: 12,
+            limit: 10,
+            offset: url.includes('offset=10') ? 10 : 0,
+            has_more: !url.includes('offset=10'),
+            sort: url.includes('sort=oldest') ? 'oldest' : 'newest',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/debates/DBT-pg001')) {
+        return new Response(
+          JSON.stringify({
+            debate_id: 'DBT-pg001',
+            overall_verdict: 'accepted',
+            created_at: '2026-12-26T12:00:00+00:00',
+            updated_at: '2026-12-26T12:00:05+00:00',
+            adversarial_enabled: false,
+            retrieval_enabled: true,
+            debate: { ...MOCK_DEBATE, debate_id: 'DBT-pg001' },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    globalThis.fetch = fetchMock;
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Command Center/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Showing 1–1 of 12/i)).toBeInTheDocument();
+    });
+
+    // Pagination Next -> sends offset=10
+    await user.click(screen.getByRole('button', { name: /Next/i }));
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes('offset=10'))).toBe(true);
+    });
+
+    // Filter status & sort
+    await user.selectOptions(screen.getByLabelText(/Filter by debate status/i), 'partial');
+    await user.selectOptions(screen.getByLabelText(/Filter by overall verdict/i), 'accepted');
+    await user.selectOptions(screen.getByLabelText(/Sort debate history/i), 'oldest');
+    await user.type(screen.getByLabelText(/Search debate history/i), 'solar');
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some(
+          (u) =>
+            u.includes('status=partial') &&
+            u.includes('verdict=accepted') &&
+            u.includes('sort=oldest') &&
+            u.includes('search=solar'),
+        ),
+      ).toBe(true);
+    });
+
+    // Open saved debate -> shows 'Saved Archive · Reopened' badge
+    await user.click(screen.getByRole('button', { name: /Solar energy lifecycle emissions\?/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Saved Archive · Reopened/i)).toBeInTheDocument();
     });
   });
 });

@@ -3,7 +3,7 @@ import { MotionConfig } from 'framer-motion';
 import { useBackendHealth } from './hooks/useBackendHealth';
 import { CommandLayout } from './layouts/CommandLayout';
 import { AdversarialLabPage } from './pages/AdversarialLabPage';
-import { DashboardPage } from './pages/DashboardPage';
+import { DashboardPage, type HistoryQueryState } from './pages/DashboardPage';
 import { EvidenceExplorerPage } from './pages/EvidenceExplorerPage';
 import { LandingPage } from './pages/LandingPage';
 import { LiveDebatePage } from './pages/LiveDebatePage';
@@ -39,14 +39,27 @@ function routeFromHash(hash: string): AppRoute {
   return entry ? entry[0] : 'landing';
 }
 
+const DEFAULT_HISTORY_QUERY: HistoryQueryState = {
+  search: '',
+  status: 'all',
+  verdict: 'all',
+  sort: 'newest',
+  offset: 0,
+  limit: 10,
+};
+
 export function App() {
   const [route, setRoute] = useState<AppRoute>(() => routeFromHash(window.location.hash));
   const [history, setHistory] = useState<PersistedDebateSummary[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<ApiError | null>(null);
+  const [historyQuery, setHistoryQuery] = useState<HistoryQueryState>(DEFAULT_HISTORY_QUERY);
 
   const [activeDebate, setActiveDebate] = useState<DebateResponse | null>(null);
+  const [debateSource, setDebateSource] = useState<'live' | 'reopened' | null>(null);
+  const [loadingMode, setLoadingMode] = useState<'live' | 'reopened'>('live');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [lastPayload, setLastPayload] = useState<DebateRequest | null>(null);
@@ -55,13 +68,21 @@ export function App() {
 
   const healthState = useBackendHealth();
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (query: HistoryQueryState) => {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const data = await fetchDebateHistory({ limit: 20, offset: 0, sort: 'newest' });
+      const data = await fetchDebateHistory({
+        limit: query.limit,
+        offset: query.offset,
+        sort: query.sort,
+        search: query.search,
+        status: query.status,
+        verdict: query.verdict,
+      });
       setHistory(data.items);
       setHistoryTotal(data.total);
+      setHistoryHasMore(data.has_more);
     } catch (err) {
       setHistoryError(
         err instanceof ApiError
@@ -75,9 +96,9 @@ export function App() {
 
   useEffect(() => {
     if (route === 'dashboard') {
-      void loadHistory();
+      void loadHistory(historyQuery);
     }
-  }, [route, loadHistory]);
+  }, [route, historyQuery, loadHistory]);
 
   useEffect(() => {
     const onHashChange = () => setRoute(routeFromHash(window.location.hash));
@@ -93,10 +114,15 @@ export function App() {
     window.scrollTo?.({ top: 0 });
   }, []);
 
+  const updateHistoryQuery = useCallback((patch: Partial<HistoryQueryState>) => {
+    setHistoryQuery((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const handleDebateSubmit = useCallback(
     async (payload: DebateRequest) => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
+      setLoadingMode('live');
       setIsSubmitting(true);
       setSubmitError(null);
       setLastPayload(payload);
@@ -106,7 +132,8 @@ export function App() {
       try {
         const result = await submitDebate(payload);
         setActiveDebate(result);
-        void loadHistory();
+        setDebateSource('live');
+        void loadHistory(historyQuery);
       } catch (err) {
         const apiErr =
           err instanceof ApiError
@@ -118,17 +145,19 @@ export function App() {
         setIsSubmitting(false);
       }
     },
-    [navigate, loadHistory],
+    [navigate, loadHistory, historyQuery],
   );
 
   const handleOpenSavedDebate = useCallback(
     async (debateId: string) => {
+      setLoadingMode('reopened');
       setIsSubmitting(true);
       setSubmitError(null);
       navigate('live-debate');
       try {
         const detail = await fetchDebateDetail(debateId);
         setActiveDebate(detail.debate);
+        setDebateSource('reopened');
       } catch (err) {
         setSubmitError(
           err instanceof ApiError
@@ -175,9 +204,12 @@ export function App() {
               healthState={healthState}
               history={history}
               historyTotal={historyTotal}
+              historyHasMore={historyHasMore}
               historyLoading={historyLoading}
               historyError={historyError}
-              onRefreshHistory={() => void loadHistory()}
+              historyQuery={historyQuery}
+              onUpdateHistoryQuery={updateHistoryQuery}
+              onRefreshHistory={() => void loadHistory(historyQuery)}
               onOpenDebate={(id) => void handleOpenSavedDebate(id)}
               onNavigate={navigate}
             />
@@ -195,6 +227,8 @@ export function App() {
             <LiveDebatePage
               debate={activeDebate}
               isLoading={isSubmitting}
+              loadingMode={loadingMode}
+              debateSource={debateSource}
               error={submitError}
               onRetry={handleRetry}
               onNavigate={navigate}

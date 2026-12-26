@@ -159,11 +159,59 @@ export function VerdictsPage({ debate, onNavigate }: VerdictsPageProps) {
                     </p>
                     <p className="mt-1.5 text-slate-300">
                       {claimAudits.length > 0
-                        ? `${v.supporting_evidence_ids.length} supporting · ${v.contradicting_evidence_ids.length} contradicting · ${v.unverified_evidence_ids.length} unverified`
+                        ? `${v.supporting_evidence_ids.length} supporting · ${v.partial_evidence_ids.length} partial · ${v.contradicting_evidence_ids.length} contradicting · ${v.unverified_evidence_ids.length} unverified`
                         : 'No evidence items audited for this claim.'}
                     </p>
                   </div>
                 </div>
+
+                {/* Evidence reference chips */}
+                {(v.supporting_evidence_ids.length > 0 ||
+                  v.partial_evidence_ids.length > 0 ||
+                  v.contradicting_evidence_ids.length > 0 ||
+                  v.unverified_evidence_ids.length > 0) && (
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-800/70 pt-3 text-[11px]">
+                    {v.supporting_evidence_ids.map((id) => (
+                      <span
+                        key={`sup-${id}`}
+                        className="rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-[family-name:var(--font-mono)] text-emerald-200"
+                      >
+                        Supports: {id}
+                      </span>
+                    ))}
+                    {v.partial_evidence_ids.map((id) => (
+                      <span
+                        key={`par-${id}`}
+                        className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-[family-name:var(--font-mono)] text-cyan-200"
+                      >
+                        Partial: {id}
+                      </span>
+                    ))}
+                    {v.contradicting_evidence_ids.map((id) => (
+                      <span
+                        key={`con-${id}`}
+                        className="rounded-md border border-rose-400/30 bg-rose-500/10 px-2 py-0.5 font-[family-name:var(--font-mono)] text-rose-200"
+                      >
+                        Contradicts: {id}
+                      </span>
+                    ))}
+                    {v.unverified_evidence_ids.map((id) => (
+                      <span
+                        key={`unv-${id}`}
+                        className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-[family-name:var(--font-mono)] text-amber-200"
+                      >
+                        Unverified: {id}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {v.limitations.length > 0 && (
+                  <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
+                    <span className="font-semibold text-amber-300/90">Limitations:</span>{' '}
+                    {v.limitations.join(' · ')}
+                  </p>
+                )}
               </article>
             );
           })}
