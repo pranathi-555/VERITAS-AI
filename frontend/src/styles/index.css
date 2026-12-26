@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-void: #040712;
+  --color-midnight: #070c1e;
+  --color-surface: #0b1229;
+  --color-electric: #3b82f6;
+  --color-violet-core: #8b5cf6;
+  --color-cyan-signal: #22d3ee;
+}
+
+@layer base {
+  html {
+    background-color: #040712;
+    color: #e2e8f0;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: #040712;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(59, 130, 246, 0.14), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 85% 20%, rgba(139, 92, 246, 0.11), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 15% 85%, rgba(34, 211, 238, 0.06), transparent 65%);
+    background-attachment: fixed;
+  }
+
+  :focus-visible {
+    outline: 2px solid #22d3ee;
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle glassmorphism utilities */
+.glass-panel {
+  background: linear-gradient(180deg, rgba(13, 21, 46, 0.78) 0%, rgba(8, 13, 30, 0.72) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.13);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-panel-hover {
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.glass-panel-hover:hover {
+  border-color: rgba(96, 165, 250, 0.34);
+  background: linear-gradient(180deg, rgba(17, 27, 58, 0.84) 0%, rgba(10, 16, 36, 0.8) 100%);
+}
+
+.grid-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.text-gradient-veritas {
+  background: linear-gradient(110deg, #f8fafc 0%, #93c5fd 42%, #c4b5fd 78%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Smooth scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #040712;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

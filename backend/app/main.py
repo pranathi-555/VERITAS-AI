@@ -1,0 +1,109 @@
+"""VERITAS AI FastAPI application entrypoint.
+
+Stage 1 endpoints (preserved):
+- GET /       -> Service metadata
+- GET /health -> Health status (safe, no secrets, never calls Gemini)
+- GET /docs   -> Interactive Swagger UI documentation (built into FastAPI)
+
+Stage 2 endpoints:
+- POST /api/v1/gemini/test     -> Minimal live Gemini connectivity check
+- POST /api/v1/agents/research -> Researcher Agent structured claim extraction
+
+Stage 3 endpoints:
+- POST /api/v1/agents/challenge -> Challenger Agent independent critique
+- POST /api/v1/agents/audit     -> Evidence Auditor Agent excerpt/source audit
+
+Stage 4 endpoint:
+- POST /api/v1/debate           -> Sequential debate orchestration + deterministic consensus
+"""
+
+from datetime import datetime, timezone
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.v1 import router as v1_router
+from app.core.config import get_settings
+from app.schemas.agents import SafeErrorResponse
+from app.schemas.system import HealthResponse, RootResponse
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description=(
+        "Adversarial Multi-Agent Intelligence and Evidence Verification System "
+        "(PS 02 – Multi-Agent Debate & Consensus)."
+    ),
+    version=settings.app_version,
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def attach_request_id(request: Request, call_next):
+    """Attach a unique X-Request-ID header to every request/response."""
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+    request.state.request_id = req_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    return response
+
+
+@app.exception_handler(Exception)
+async def safe_unhandled_exception_handler(request: Request, exc: Exception):
+    """Prevent stack traces or internal secrets from leaking to API clients."""
+    req_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+    payload = SafeErrorResponse(
+        error_code="internal_server_error",
+        message="An unexpected internal error occurred.",
+        request_id=req_id,
+        retryable=False,
+    )
+    return JSONResponse(
+        status_code=500,
+        content=payload.model_dump(),
+        headers={"X-Request-ID": req_id},
+    )
+
+
+app.include_router(v1_router)
+
+
+@app.get("/", response_model=RootResponse, tags=["System"])
+def read_root() -> RootResponse:
+    """Return basic service information and links to key endpoints."""
+    return RootResponse(
+        service=settings.app_name,
+        tagline="Adversarial Multi-Agent Intelligence and Evidence Verification System",
+        version=settings.app_version,
+        status="online",
+        docs_url="/docs",
+        health_url="/health",
+    )
+
+
+@app.get("/health", response_model=HealthResponse, tags=["System"])
+def health_check() -> HealthResponse:
+    """Return backend health and safe configuration readiness status."""
+    current = get_settings()
+    return HealthResponse(
+        status="healthy",
+        service=current.app_name,
+        version=current.app_version,
+        environment=current.app_env,
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        gemini_configured=current.gemini_configured,
+        gemini_model=current.gemini_model,
+    )

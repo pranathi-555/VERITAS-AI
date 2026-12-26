@@ -1,0 +1,16 @@
+# VERITAS AI - Backend Dependencies
+# Core web framework & server
+fastapi==0.168.5
+uvicorn==0.58.0
+
+# Validation & environment loading
+pydantic==2.14.4
+python-dotenv==1.2.5
+
+# AI & Multi-Agent Orchestration (for upcoming stages)
+google-genai==3.12.0
+langgraph==1.3.6
+
+# HTTP client & testing
+httpx==0.29.0
+pytest==9.2.0
