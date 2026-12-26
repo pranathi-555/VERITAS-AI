@@ -1,85 +1,339 @@
-# VERITAS AI
-**Adversarial Multi-Agent Intelligence and Evidence Verification System** *(PS 02 – Multi-Agent Debate & Consensus)*
+# VERITAS AI – Multi-Agent Debate & Consensus Platform
 
-VERITAS AI evaluates factual questions through three independent AI agents (**Researcher**, **Challenger**, and **Evidence Auditor**), optional real web evidence retrieval (**Tavily**), an explainable deterministic consensus engine, and local **SQLite** debate history persistence.
+<p align="center">
+  <strong>Think. Challenge. Verify. Reach Evidence-Based Consensus.</strong>
+</p>
+
+<p align="center">
+  <a href="https://veritas-ai-sable.vercel.app/">Live Demo</a> •
+  <a href="https://github.com/pranathi-555/VERITAS-AI">GitHub Repository</a> •
+  <a href="https://veritas-ai-backend-8v5x.onrender.com/docs">API Documentation</a>
+</p>
+
+---
+
+## Overview
+
+**VERITAS AI** is an AI-powered multi-agent debate and consensus platform designed to evaluate complex questions through independent reasoning, adversarial challenges, evidence verification, and deterministic consensus.
+
+Instead of relying on a single AI response, VERITAS AI uses multiple specialized agents that independently analyze a question, challenge claims, examine supporting evidence, and contribute to an evidence-based final verdict.
+
+The platform prioritizes factual reliability, transparent evidence provenance, and responsible handling of uncertainty.
+
+## Key Features
+
+- **Multi-Agent Collaboration:** Specialized AI agents work together to investigate and evaluate claims.
+- **Independent Research:** The Researcher identifies key claims, assumptions, and evidence requirements.
+- **Adversarial Challenge:** The Challenger identifies weaknesses, contradictions, and alternative perspectives.
+- **Evidence Auditing:** The Evidence Auditor evaluates source credibility and whether evidence actually supports a claim.
+- **Deterministic Consensus:** A rule-based Python consensus engine evaluates claims without relying on simple majority voting.
+- **Adversarial Testing:** Tests how the system handles intentionally introduced false or unsupported claims.
+- **Evidence Explorer:** Explore evidence sources, provenance, and claim associations.
+- **Debate History:** Save and revisit previous debates using persistent database storage.
+- **Secure Architecture:** Includes input validation, prompt-injection protections, and URL safety checks.
+
+## Multi-Agent Architecture
+
+| Agent / Component | Responsibility |
+|---|---|
+| Researcher | Independently investigates the question and identifies claims. |
+| Challenger | Finds counterarguments, contradictions, and weaknesses. |
+| Evidence Auditor | Checks evidence provenance and claim-support relationships. |
+| Consensus Engine | Produces deterministic claim-level outcomes. |
+
+### How It Works
+
+1. **Submit a Question:** The user enters a topic for investigation.
+2. **Research:** The Researcher identifies claims and evidence requirements.
+3. **Challenge:** The Challenger evaluates opposing arguments and potential weaknesses.
+4. **Evidence Retrieval:** Relevant external sources are retrieved and examined.
+5. **Audit:** The Evidence Auditor evaluates evidence quality and relevance.
+6. **Consensus:** The deterministic engine evaluates each claim.
+7. **Final Verdict:** The platform presents findings, supporting evidence, and uncertainty.
+
+### Consensus Outcomes
+
+The system supports five claim-level outcomes:
+
+- Accepted
+- Rejected
+- Contested
+- Unresolved
+- Insufficient Evidence
+
+**Important:** The system does not assume that a claim is false simply because evidence is unavailable. Likewise, finding a source does not automatically mean that the source supports the claim.
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript, Vite |
+| Backend | Python, FastAPI |
+| AI Integration | Google Gemini API |
+| Agent Orchestration | LangGraph |
+| Evidence Retrieval | Tavily Search and Extract |
+| Database | PostgreSQL, SQLAlchemy |
+| Local Development Database | SQLite |
+| Testing | Pytest, Vitest |
+| Frontend Deployment | Vercel |
+| Backend Deployment | Render |
+| Cloud Database | Supabase |
+
+## Application Modules
+
+- Landing Page
+- Dashboard / Command Center
+- New Debate
+- Live Debate Room
+- Evidence Explorer
+- Consensus & Verdicts
+- Adversarial Lab
+
+## System Architecture
+
+```text
+                 USER
+                   |
+                   v
+          React Frontend
+             (Vercel)
+                   |
+                   v
+             FastAPI API
+              (Render)
+                   |
+          Debate Orchestrator
+              (LangGraph)
+                   |
+        +----------+----------+
+        |          |          |
+        v          v          v
+    Researcher  Challenger  Evidence
+                           Auditor
+        |          |          |
+        +----------+----------+
+                   |
+                   v
+          Evidence Retrieval
+             (Tavily)
+                   |
+                   v
+        Deterministic Consensus
+              Engine
+                   |
+                   v
+          Final Verdict
+                   |
+                   v
+          PostgreSQL Database
+              (Supabase)
+                   |
+                   v
+             Dashboard
+```
+
+## Local Installation
+
+### Prerequisites
+
+- Python 3.11+
+- Node.js and npm
+- Git
+- Gemini API key
+- Tavily API key
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/pranathi-555/VERITAS-AI.git
+cd VERITAS-AI
+```
+
+### 2. Backend Setup
+
+```bash
+cd backend
+python -m venv venv
+```
+
+Activate the virtual environment.
+
+**Windows PowerShell:**
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Configure the environment variables using a local `.env` file in the project root:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+TAVILY_API_KEY=your_tavily_api_key
+APP_ENV=development
+```
+
+For local development, the application uses SQLite by default. Configure `DATABASE_URL` only when using a different database.
+
+Start the backend:
+
+```bash
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8010
+```
+
+Backend URL:
+
+```text
+http://localhost:8010
+```
+
+API documentation:
+
+```text
+http://localhost:8010/docs
+```
+
+### 3. Frontend Setup
+
+Open another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend URL:
+
+```text
+http://localhost:5173
+```
+
+### 4. Environment Variables
+
+| Variable | Description |
+|---|---|
+| `GEMINI_API_KEY` | Google Gemini API authentication |
+| `GEMINI_MODEL` | Gemini model selection |
+| `TAVILY_API_KEY` | Tavily search authentication |
+| `DATABASE_URL` | Optional database connection string |
+| `APP_ENV` | Application environment |
+| `CORS_ORIGINS` | Allowed frontend origins |
+| `VITE_API_BASE_URL` | Backend URL used by the frontend |
+
+Never commit API keys, passwords, or private database connection strings. Keep `.env` files out of Git.
+
+## Deployment
+
+VERITAS AI is deployed using the following services:
+
+| Component | Platform |
+|---|---|
+| Frontend | Vercel |
+| Backend | Render |
+| PostgreSQL Database | Supabase |
+| Source Code | GitHub |
+
+**Live Application:**  
+https://veritas-ai-sable.vercel.app/
+
+**Backend API:**  
+https://veritas-ai-backend-8v5x.onrender.com/
+
+**API Documentation:**  
+https://veritas-ai-backend-8v5x.onrender.com/docs
+
+## Testing & Validation
+
+The project includes automated backend and frontend tests.
+
+| Test Suite | Last recorded result |
+|---|---:|
+| Backend Pytest | 150 passed |
+| Frontend Vitest | 17 passed |
+| Frontend Production Build | Passed |
+| Deployment Readiness Tests | Passed |
+
+Additional validation included:
+
+- Database persistence and migration checks.
+- API endpoint testing.
+- Evidence provenance and claim matching tests.
+- Adversarial claim handling.
+- Frontend desktop and mobile responsiveness.
+- Production configuration checks.
+
+*These are the recorded pre-deployment validation results, not a guarantee of future test runs.*
+
+## Security & Reliability
+
+- API credentials are stored as environment variables.
+- Prompt-injection protection is applied to retrieved content.
+- URL validation helps prevent unsafe external requests.
+- Evidence is not automatically treated as proof of a claim.
+- Unsupported claims can remain unresolved or receive insufficient-evidence outcomes.
+- Consensus is determined by explicit rules rather than simple agent voting.
 
 ## Project Structure
+
 ```text
 VERITAS-AI/
-├── .env.example          # Environment variable template (never commit .env)
-├── .gitignore            # Excludes .env, venv, backend/data/, *.db, node_modules
-├── README.md
+│
 ├── backend/
-│   ├── requirements.txt  # Python dependencies (incl. SQLAlchemy 2.x)
-│   ├── venv/             # Python virtual environment (local only)
-│   ├── data/             # Local SQLite database (auto-created, excluded from Git)
 │   ├── app/
-│   │   ├── main.py            # FastAPI entrypoint (runs idempotent DB init on startup)
-│   │   ├── core/              # Settings, env loading & security helpers
-│   │   ├── db/                # SQLAlchemy models, session PRAGMAs, migrations & repository
-│   │   ├── schemas/           # Pydantic v2 models
-│   │   ├── api/               # Versioned /api/v1 routes
-│   │   ├── agents/            # Researcher, Challenger & Evidence Auditor
-│   │   ├── retrieval/         # SSRF-safe URL validator, Tavily provider & claim matcher
-│   │   ├── orchestration/     # Sequential multi-agent debate orchestrator
-│   │   ├── consensus/         # Deterministic Python consensus engine
-│   │   └── services/          # Shared Google Gemini client service
-│   └── tests/                 # Automated pytest suite (isolated temp SQLite DBs)
-└── frontend/                  # React 19 + TypeScript + Vite + Tailwind CSS UI
+│   │   ├── api/
+│   │   ├── agents/
+│   │   ├── core/
+│   │   ├── db/
+│   │   └── main.py
+│   ├── tests/
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── layouts/
+│   │   ├── pages/
+│   │   └── services/
+│   └── package.json
+│
+├── docs/
+│   ├── JUDGE_DEMO_GUIDE.md
+│   ├── JUDGE_QA.md
+│   └── RUN_AND_RECOVER.md
+│
+├── .gitignore
+└── README.md
 ```
 
-## Implemented Endpoints (Stages 1–8)
-- `GET /` — Service welcome and metadata
-- `GET /health` — Safe config readiness (`gemini_configured`, `tavily_configured`, model name)
-- `GET /docs` — Interactive Swagger UI documentation
-- `POST /api/v1/gemini/test` — Minimal live Gemini API connectivity check
-- `POST /api/v1/agents/research` — Researcher Agent
-- `POST /api/v1/agents/challenge` — Challenger Agent
-- `POST /api/v1/agents/audit` — Evidence Auditor Agent
-- `POST /api/v1/evidence/search` — Tavily web evidence search & extraction
-- `POST /api/v1/debate` — Sequential debate workflow + atomic SQLite persistence
-- `GET /api/v1/debates` — Paginated debate history (`limit`, `offset`, `sort=newest|oldest`, `search`, `status`, `verdict`)
-- `GET /api/v1/debates/{debate_id}` — Reopen a complete saved debate (zero Gemini/Tavily calls)
-- `GET /api/v1/debates/{debate_id}/audit` — Ordered UTC audit events
-- `GET /api/v1/debates/{debate_id}/evidence` — Evidence sources (including unassigned)
-- `GET /api/v1/debates/{debate_id}/claims` — Claims with deterministic verdicts and assigned evidence IDs
+## Future Improvements
 
-## SQLite Persistence Architecture (Stage 8)
-- **Database file:** `backend/data/veritas_ai.db` (excluded from Git via `.gitignore`). Override with `DATABASE_URL` in `.env`.
-- **Engine & reliability:** SQLAlchemy 2.x with `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, and `PRAGMA busy_timeout = 5000`.
-- **Schema versioning:** Explicit idempotent `schema_migrations` runner (`app/db/migrations.py`) executes automatically inside FastAPI `lifespan` startup — zero manual setup required.
-- **Tables:** `schema_migrations`, `debates`, `claims`, `evidence_sources`, `claim_evidence_links`, `agent_assessments`, `audit_events`.
-- **Unassigned evidence invariant:** Unmatched web sources are persisted with `is_unassigned = true` and **zero** rows in `claim_evidence_links`, ensuring they are preserved for auditability without affecting claim-specific verdicts.
-- **No secrets stored:** API keys, `.env` values, and raw credentials are never written to the database.
+- More specialized domain-specific agents.
+- Advanced evidence credibility scoring.
+- Expanded multilingual debate support.
+- Improved visual analytics and debate comparisons.
+- Additional integrations for authoritative research sources.
 
-## Running Backend, Frontend & Tests (Windows PowerShell)
-```powershell
-# Terminal 1 — Backend (port 8010)
-cd backend
-.\venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8010
+## Author
 
-# Terminal 2 — Frontend (port 5173)
-cd frontend
-npm run dev
+**Pranathi Kurapati**
 
-# Backend tests (uses isolated temp SQLite DBs; live tests deselected by default)
-cd backend
-.\venv\Scripts\python.exe -m pytest -v
+- GitHub: https://github.com/pranathi-555
+- LinkedIn: https://www.linkedin.com/in/pranathi-kurapati-7923822bb
 
-# Frontend tests & production build
-cd frontend
-npm test
-npm run build
-```
-To inspect saved history directly: visit `http://127.0.0.1:8010/api/v1/debates` or open the Command Center at `http://localhost:5173/#/dashboard`.
+## Acknowledgements
 
-## Judge Demonstration & Documentation Kit
-- [JUDGE_DEMO_GUIDE.md](docs/JUDGE_DEMO_GUIDE.md) — 30-second pitch, step-by-step live demo scenarios, consensus guide, and offline SQLite backup plan
-- [JUDGE_QA.md](docs/JUDGE_QA.md) — 21 concise, technically accurate answers for judges
-- [RUN_AND_RECOVER.md](docs/RUN_AND_RECOVER.md) — exact Windows PowerShell startup, health check, restart, and recovery commands
+Built using modern AI, agent orchestration, evidence retrieval, and full-stack technologies.
 
-## Current Limitations
-- Single-node local SQLite persistence (no multi-instance Postgres/user auth yet).
-- Single-request sequential debate execution (not streaming).
-- Rate limiting is in-memory.
-- Retrieval confirms source availability only, not factual truth.
+---
+
+<p align="center">
+  <strong>VERITAS AI</strong><br>
+  Evidence over opinions. Verification over assumptions. Consensus through reasoning.
+</p>
