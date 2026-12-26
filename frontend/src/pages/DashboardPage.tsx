@@ -132,7 +132,7 @@ export function DashboardPage({
             Intelligence Overview
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Live backend readiness and searchable SQLite debate history.
+            Live backend readiness and searchable debate history.
           </p>
         </div>
 
@@ -172,7 +172,7 @@ export function DashboardPage({
             <p className="mt-1.5 text-sm text-slate-400">
               {healthState.health
                 ? `Service ${healthState.health.service} v${healthState.health.version} · Model: ${healthState.health.gemini_model} · Gemini: ${healthState.health.gemini_configured ? 'Ready' : 'Not set'} · Tavily Search: ${healthState.health.tavily_configured ? 'Ready' : 'Not set'}`
-                : healthState.error ?? 'Waiting for /health response from localhost:8010.'}
+                : healthState.error ?? 'Waiting for backend /health response…'}
             </p>
             {healthState.lastChecked && (
               <p className="mt-1 font-[family-name:var(--font-mono)] text-[11px] text-slate-500">
@@ -231,7 +231,7 @@ export function DashboardPage({
         </div>
       </section>
 
-      {/* Searchable, filterable, paginated SQLite debate history */}
+      {/* Searchable, filterable, paginated debate history */}
       <section aria-label="Debate history">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -240,8 +240,8 @@ export function DashboardPage({
             </h2>
             <p className="text-xs text-slate-500">
               {historyTotal > 0
-                ? `${historyTotal} matching debate(s) in SQLite — reopening never calls Gemini or Tavily.`
-                : 'Backed by local SQLite database — click any saved debate to reopen its original audit trail.'}
+                ? `${historyTotal} matching debate(s) saved — reopening never calls Gemini or Tavily.`
+                : 'Backed by persistent database storage — click any saved debate to reopen its original audit trail.'}
             </p>
           </div>
           <button
@@ -340,7 +340,7 @@ export function DashboardPage({
             description={
               hasFilters
                 ? 'Try clearing your search term or switching the status/verdict filters.'
-                : 'VERITAS AI stores completed and partial debates in SQLite without displaying fake history. Launch a debate to build your verifiable archive.'
+                : 'VERITAS AI stores completed and partial debates persistently without displaying fake history. Launch a debate to build your verifiable archive.'
             }
             actionLabel={hasFilters ? 'Clear Filters' : 'Start Your First Debate'}
             onAction={() =>

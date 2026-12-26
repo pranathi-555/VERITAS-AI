@@ -1,4 +1,4 @@
-"""SQLite engine, connection PRAGMAs, and session management (Stage 8)."""
+"""Database engine, SQLite PRAGMAs, and session management (SQLite & PostgreSQL)."""
 
 from __future__ import annotations
 
@@ -12,10 +12,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import BACKEND_DIR, get_settings
 
 DEFAULT_SQLITE_PATH = BACKEND_DIR / "data" / "veritas_ai.db"
+CLOUD_POOL_RECYCLE_SECONDS = 300
 
 
 def resolve_database_url(database_url: str | None = None) -> str:
-    """Resolve SQLite URL and ensure the parent data directory exists for file DBs."""
+    """Resolve SQLite or PostgreSQL database URL safely.
+
+    - Preserves existing local SQLite defaults and relative SQLite path resolution.
+    - Normalizes `postgres://`, `postgresql://`, and `postgresql+psycopg2://` URLs
+      to SQLAlchemy's psycopg 3 dialect (`postgresql+psycopg://`), preserving all
+      credentials, host/port, database name, and query parameters (e.g. sslmode=require).
+    """
     raw = (database_url or get_settings().database_url or "").strip()
     if not raw or raw == "sqlite:///./backend/veritas_ai.db":
         DEFAULT_SQLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -28,20 +35,30 @@ def resolve_database_url(database_url: str | None = None) -> str:
             db_path = (BACKEND_DIR / db_path).resolve()
         db_path.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{db_path.as_posix()}"
+
+    # Use prefix replacement so special/percent-encoded characters in passwords
+    # and query parameters (e.g., ?sslmode=require) are preserved byte-for-byte.
+    for legacy_prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if raw.startswith(legacy_prefix):
+            return "postgresql+psycopg://" + raw[len(legacy_prefix) :]
     return raw
 
 
 def create_sqlite_engine(database_url: str | None = None) -> Engine:
-    """Create a SQLAlchemy 2.x Engine configured with SQLite foreign keys & WAL mode."""
+    """Create a SQLAlchemy 2.x Engine for SQLite (with PRAGMAs) or PostgreSQL."""
     resolved = resolve_database_url(database_url)
     is_sqlite = resolved.startswith("sqlite:")
     connect_args = {"check_same_thread": False, "timeout": 10} if is_sqlite else {}
-    engine = create_engine(
-        resolved,
-        connect_args=connect_args,
-        pool_pre_ping=True,
-        future=True,
-    )
+    engine_kwargs: dict[str, object] = {
+        "connect_args": connect_args,
+        "pool_pre_ping": True,
+        "future": True,
+    }
+    if not is_sqlite:
+        # Proactively recycle cloud PostgreSQL connections before idle timeouts.
+        engine_kwargs["pool_recycle"] = CLOUD_POOL_RECYCLE_SECONDS
+
+    engine = create_engine(resolved, **engine_kwargs)
 
     if is_sqlite:
         @event.listens_for(engine, "connect")

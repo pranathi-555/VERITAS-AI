@@ -122,7 +122,7 @@ export function CommandLayout({
             ? 'Gemini API key configured'
             : healthState.status === 'online'
               ? 'Gemini key not configured'
-              : 'Expecting localhost:8010'}
+              : 'Backend not yet reachable'}
         </p>
       </div>
     </div>

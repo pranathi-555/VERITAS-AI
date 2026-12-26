@@ -60,7 +60,7 @@ export function LiveDebatePage({
           <Loader2 className="h-7 w-7 animate-spin text-cyan-300" aria-hidden="true" />
         </div>
         <h2 className="mt-6 font-[family-name:var(--font-display)] text-2xl font-semibold text-white">
-          {isReopening ? 'Loading Saved Debate from SQLite…' : 'Executing Multi-Agent Debate…'}
+          {isReopening ? 'Loading Saved Debate…' : 'Executing Multi-Agent Debate…'}
         </h2>
         <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-400">
           {isReopening ? (

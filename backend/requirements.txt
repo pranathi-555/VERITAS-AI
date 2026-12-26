@@ -7,8 +7,9 @@ uvicorn==0.58.0
 pydantic==2.14.4
 python-dotenv==1.2.5
 
-# Persistence (SQLite + SQLAlchemy 2.x)
+# Persistence (SQLAlchemy 2.x — SQLite locally, PostgreSQL in production)
 sqlalchemy==2.1.10
+psycopg[binary]==3.3.11
 
 # AI & Multi-Agent Orchestration (for upcoming stages)
 google-genai==3.12.0

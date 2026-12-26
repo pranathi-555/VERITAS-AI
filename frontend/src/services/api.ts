@@ -15,7 +15,7 @@ import type {
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8010';
 const DEFAULT_DEBATE_TIMEOUT_MS = 90_000;
-const HEALTH_TIMEOUT_MS = 6_000;
+const COLD_START_TIMEOUT_MS = 60_000;
 
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL as string | undefined;
@@ -152,7 +152,7 @@ async function fetchWithTimeout(
       });
     }
     throw new ApiError({
-      message: `Unable to reach VERITAS AI backend at ${getApiBaseUrl()}. Make sure FastAPI is running on port 8010.`,
+      message: `Unable to reach VERITAS AI backend at ${getApiBaseUrl()}. Verify the backend service is running and reachable (free-tier cloud instances may take up to a minute to wake up).`,
       code: 'network_error',
       retryable: true,
     });
@@ -165,7 +165,7 @@ export async function fetchHealth(): Promise<HealthResponse> {
   const response = await fetchWithTimeout(
     `${getApiBaseUrl()}/health`,
     { method: 'GET', headers: { Accept: 'application/json' } },
-    HEALTH_TIMEOUT_MS,
+    COLD_START_TIMEOUT_MS,
   );
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -316,7 +316,7 @@ export async function fetchDebateHistory(options?: {
   const response = await fetchWithTimeout(
     `${getApiBaseUrl()}/api/v1/debates?${params.toString()}`,
     { method: 'GET', headers: { Accept: 'application/json' } },
-    HEALTH_TIMEOUT_MS,
+    COLD_START_TIMEOUT_MS,
   );
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -332,7 +332,7 @@ export async function fetchDebateDetail(debateId: string): Promise<DebateDetailR
   const response = await fetchWithTimeout(
     `${getApiBaseUrl()}/api/v1/debates/${encodeURIComponent(debateId)}`,
     { method: 'GET', headers: { Accept: 'application/json' } },
-    HEALTH_TIMEOUT_MS,
+    COLD_START_TIMEOUT_MS,
   );
   if (!response.ok) {
     throw await parseErrorResponse(response);

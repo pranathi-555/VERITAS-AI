@@ -29,6 +29,7 @@ Stage 8 endpoints (SQLite persistence):
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import re
 import uuid
 
 from fastapi import FastAPI, Request
@@ -73,10 +74,28 @@ app.add_middleware(
 )
 
 
+_MAX_REQUEST_ID_LENGTH = 128
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:\-]+$")
+
+
+def normalize_request_id(raw_value: str | None) -> str:
+    """Accept safe client X-Request-ID values capped at 128 chars, else generate UUID hex."""
+    if not raw_value:
+        return uuid.uuid4().hex
+    cleaned = raw_value.strip()
+    if not cleaned:
+        return uuid.uuid4().hex
+    if len(cleaned) > _MAX_REQUEST_ID_LENGTH:
+        cleaned = cleaned[:_MAX_REQUEST_ID_LENGTH]
+    if not _SAFE_REQUEST_ID_RE.match(cleaned):
+        return uuid.uuid4().hex
+    return cleaned
+
+
 @app.middleware("http")
 async def attach_request_id(request: Request, call_next):
-    """Attach a unique X-Request-ID header to every request/response."""
-    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+    """Attach a bounded, safe X-Request-ID header to every request/response."""
+    req_id = normalize_request_id(request.headers.get("X-Request-ID"))
     request.state.request_id = req_id
     response = await call_next(request)
     response.headers["X-Request-ID"] = req_id
