@@ -38,7 +38,7 @@ VERITAS-AI/
 - `POST /api/v1/agents/audit` — Evidence Auditor Agent
 - `POST /api/v1/evidence/search` — Tavily web evidence search & extraction
 - `POST /api/v1/debate` — Sequential debate workflow + atomic SQLite persistence
-- `GET /api/v1/debates` — Paginated debate history (`limit`, `offset`, `sort=newest|oldest`)
+- `GET /api/v1/debates` — Paginated debate history (`limit`, `offset`, `sort=newest|oldest`, `search`, `status`, `verdict`)
 - `GET /api/v1/debates/{debate_id}` — Reopen a complete saved debate (zero Gemini/Tavily calls)
 - `GET /api/v1/debates/{debate_id}/audit` — Ordered UTC audit events
 - `GET /api/v1/debates/{debate_id}/evidence` — Evidence sources (including unassigned)
@@ -72,6 +72,11 @@ npm test
 npm run build
 ```
 To inspect saved history directly: visit `http://127.0.0.1:8010/api/v1/debates` or open the Command Center at `http://localhost:5173/#/dashboard`.
+
+## Judge Demonstration & Documentation Kit
+- [JUDGE_DEMO_GUIDE.md](docs/JUDGE_DEMO_GUIDE.md) — 30-second pitch, step-by-step live demo scenarios, consensus guide, and offline SQLite backup plan
+- [JUDGE_QA.md](docs/JUDGE_QA.md) — 21 concise, technically accurate answers for judges
+- [RUN_AND_RECOVER.md](docs/RUN_AND_RECOVER.md) — exact Windows PowerShell startup, health check, restart, and recovery commands
 
 ## Current Limitations
 - Single-node local SQLite persistence (no multi-instance Postgres/user auth yet).
