@@ -2,6 +2,7 @@ import {
   Activity,
   BrainCircuit,
   Clock,
+  Globe,
   Loader2,
   Scale,
   SearchCheck,
@@ -28,6 +29,7 @@ interface LiveDebatePageProps {
 
 const STAGE_ICON = {
   researcher: BrainCircuit,
+  evidence_retrieval: Globe,
   challenger: ShieldAlert,
   evidence_auditor: SearchCheck,
   consensus: Scale,
@@ -55,6 +57,7 @@ export function LiveDebatePage({
         </h2>
         <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-400">
           The backend runs <strong className="text-slate-200">Researcher</strong> →{' '}
+          <strong className="text-slate-200">Optional Web Retrieval</strong> →{' '}
           <strong className="text-slate-200">Challenger</strong> →{' '}
           <strong className="text-slate-200">Evidence Auditor</strong> →{' '}
           <strong className="text-slate-200">Deterministic Consensus</strong> sequentially
@@ -137,7 +140,7 @@ export function LiveDebatePage({
         <h2 className="font-[family-name:var(--font-display)] text-lg font-semibold text-white">
           Sequential Execution Timeline
         </h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {debate.execution_timeline.map((stage) => {
             const Icon = STAGE_ICON[stage.stage_name] ?? Activity;
             return (
@@ -168,6 +171,34 @@ export function LiveDebatePage({
           })}
         </div>
       </section>
+
+      {/* Web Retrieval Summary (when enabled) */}
+      {debate.retrieval_result && (
+        <section className="glass-panel rounded-2xl border-cyan-500/20 p-6" aria-label="Web retrieval results">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-[family-name:var(--font-display)] text-lg font-semibold text-cyan-200">
+              <Globe className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+              Web Evidence Retrieval ({debate.retrieval_result.provider})
+            </h2>
+            <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] font-semibold uppercase text-cyan-200">
+              {debate.retrieval_result.status} · {formatLatency(debate.retrieval_result.latency_ms)}
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-slate-300">
+            Retrieved {debate.retrieval_result.sources.length} source(s) across{' '}
+            {debate.retrieval_result.queries_executed.length} quer
+            {debate.retrieval_result.queries_executed.length === 1 ? 'y' : 'ies'} ·{' '}
+            {debate.retrieval_result.sources.filter((s) => s.extraction_status === 'extracted').length}{' '}
+            extracted · {debate.retrieval_result.duplicate_urls_removed} duplicate(s) removed ·{' '}
+            {debate.retrieval_result.skipped_unsafe_urls.length} unsafe URL(s) blocked.
+          </p>
+          {debate.retrieval_result.error_message && (
+            <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-xs text-amber-200">
+              {debate.retrieval_result.error_message}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Agent outputs */}
       <section className="grid gap-5 lg:grid-cols-2" aria-label="Agent outputs">
@@ -270,7 +301,9 @@ export function LiveDebatePage({
             {debate.auditor_output?.summary ?? 'Evidence Auditor stage did not complete.'}
           </p>
           <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-950/20 px-3 py-2 text-xs text-amber-200/90">
-            Independent web/source verification is not enabled. Supplied URLs are always flagged as unverified.
+            {debate.retrieval_result && debate.retrieval_result.sources.length > 0
+              ? 'Retrieval confirms source availability only — it does not guarantee factual accuracy.'
+              : 'No web content was extracted for this debate. Supplied URLs remain unverified.'}
           </p>
         </article>
 

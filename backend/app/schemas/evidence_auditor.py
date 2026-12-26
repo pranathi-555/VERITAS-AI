@@ -33,7 +33,7 @@ EvidenceAuditStatus = Literal[
 
 
 class EvidenceInputItem(BaseModel):
-    """Caller-supplied evidence item submitted to the Evidence Auditor."""
+    """Caller-supplied or web-retrieved evidence item submitted to the Evidence Auditor."""
 
     evidence_id: str = Field(..., min_length=1, max_length=128)
     associated_claim_ids: list[str] = Field(
@@ -42,15 +42,30 @@ class EvidenceInputItem(BaseModel):
     )
     source_title: str = Field(default="", max_length=500)
     url: str | None = Field(default=None, max_length=2000)
+    canonical_url: str | None = Field(default=None, max_length=2000)
+    publisher_domain: str | None = Field(default=None, max_length=255)
+    published_date: str | None = Field(default=None, max_length=100)
+    retrieved_at: str | None = Field(default=None, max_length=100)
     excerpt: str | None = Field(
         default=None,
         max_length=MAX_EXCERPT_LENGTH,
-        description="Direct quotation or excerpt supplied by the caller.",
+        description="Direct quotation, extracted content, or snippet.",
     )
     source_type: str = Field(default="unknown", max_length=100)
     externally_retrieved: bool = Field(
         default=False,
         description="Whether an automated retrieval system actually fetched this item.",
+    )
+    provenance: Literal["user_supplied", "web_retrieved"] = Field(
+        default="user_supplied",
+        description="Whether the item was supplied by the user or retrieved from the web.",
+    )
+    extraction_status: Literal[
+        "extracted", "search_result_only", "extraction_failed", "skipped", "not_applicable"
+    ] = Field(default="not_applicable")
+    retrieval_verified: bool = Field(
+        default=False,
+        description="True only when page content was genuinely extracted (not proof the claim is true).",
     )
 
 
@@ -66,9 +81,18 @@ class EvidenceAssessment(BaseModel):
     source_identifiable: bool = Field(default=False)
     source_title: str = Field(default="")
     url: str | None = Field(default=None)
+    canonical_url: str | None = Field(default=None)
+    publisher_domain: str | None = Field(default=None)
+    published_date: str | None = Field(default=None)
+    retrieved_at: str | None = Field(default=None)
+    provenance: Literal["user_supplied", "web_retrieved"] = Field(default="user_supplied")
+    extraction_status: Literal[
+        "extracted", "search_result_only", "extraction_failed", "skipped", "not_applicable"
+    ] = Field(default="not_applicable")
+    retrieval_verified: bool = Field(default=False)
     url_verified: bool = Field(
         default=False,
-        description="Always False in Stage 3 because independent web verification is not enabled.",
+        description="True only when page content was genuinely extracted by the retrieval provider.",
     )
     excerpt_available: bool = Field(default=False)
     excerpt: str | None = Field(

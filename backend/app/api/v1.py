@@ -13,6 +13,8 @@ from app.agents.researcher import ResearcherAgent
 from app.core.config import get_settings
 from app.core.security import SlidingWindowRateLimiter
 from app.orchestration.debate import DebateOrchestrator
+from app.retrieval.base import EvidenceRetrievalProvider
+from app.retrieval.tavily import get_retrieval_provider
 from app.schemas.agents import (
     AgentResponse,
     GeminiTestResponse,
@@ -22,6 +24,7 @@ from app.schemas.agents import (
 from app.schemas.challenger import ChallengeRequest, ChallengerResponse
 from app.schemas.debate import DebateRequest, DebateResponse
 from app.schemas.evidence_auditor import AuditRequest, EvidenceAuditResponse
+from app.schemas.retrieval import EvidenceSearchRequest, EvidenceSearchResponse
 from app.services.gemini_client import (
     GeminiError,
     GeminiService,
@@ -42,8 +45,12 @@ def get_rate_limiter() -> SlidingWindowRateLimiter:
 
 def get_debate_orchestrator(
     service: GeminiService = Depends(get_gemini_service),
+    retrieval_provider: EvidenceRetrievalProvider = Depends(get_retrieval_provider),
 ) -> DebateOrchestrator:
-    return DebateOrchestrator(gemini_service=service)
+    return DebateOrchestrator(
+        gemini_service=service,
+        retrieval_provider=retrieval_provider,
+    )
 
 
 def _request_id_from(request: Request) -> str:
@@ -255,5 +262,40 @@ def run_debate(
         question=body.question,
         evidence_items=body.evidence_items,
         adversarial=body.adversarial,
+        retrieval=body.retrieval,
         request_id=req_id,
+    )
+
+
+@router.post(
+    "/evidence/search",
+    response_model=EvidenceSearchResponse,
+    responses={
+        422: {"model": SafeErrorResponse},
+        429: {"model": SafeErrorResponse},
+    },
+    summary="Search and extract public web evidence via Tavily",
+)
+def search_web_evidence(
+    body: EvidenceSearchRequest,
+    request: Request,
+    retrieval_provider: EvidenceRetrievalProvider = Depends(get_retrieval_provider),
+    limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),
+):
+    """Retrieve deduplicated, sanitized web sources without fabricating citations."""
+    limited = _check_rate_limit(request, limiter)
+    if limited is not None:
+        return limited
+
+    req_id = _request_id_from(request)
+    result = retrieval_provider.retrieve(
+        queries=[body.query],
+        max_results=body.max_results,
+        extract_content=body.extract_content,
+        search_depth=body.search_depth,
+    )
+    return EvidenceSearchResponse(
+        request_id=req_id,
+        query=body.query,
+        retrieval_result=result,
     )

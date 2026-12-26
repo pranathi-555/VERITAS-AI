@@ -111,7 +111,7 @@ export function DashboardPage({
             </div>
             <p className="mt-1.5 text-sm text-slate-400">
               {healthState.health
-                ? `Service ${healthState.health.service} v${healthState.health.version} · Model: ${healthState.health.gemini_model} · Gemini configured: ${healthState.health.gemini_configured ? 'Yes' : 'No'}`
+                ? `Service ${healthState.health.service} v${healthState.health.version} · Model: ${healthState.health.gemini_model} · Gemini: ${healthState.health.gemini_configured ? 'Ready' : 'Not set'} · Tavily Search: ${healthState.health.tavily_configured ? 'Ready' : 'Not set'}`
                 : healthState.error ?? 'Waiting for /health response from localhost:8010.'}
             </p>
             {healthState.lastChecked && (

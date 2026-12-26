@@ -65,8 +65,8 @@ STRICT EVIDENCE AUDIT RULES:
 """
 
 _BASE_LIMITATION_NOTES = [
-    "Independent source retrieval and live webpage verification are not enabled in Stage 3.",
-    "Assessments evaluate alignment between supplied claims and caller-supplied excerpts only.",
+    "Source retrieval confirms availability only; retrieval does not prove factual accuracy.",
+    "Search-result-only snippets are weaker than extracted page content and should not be treated as full-page verification.",
     "Model-generated confidence scores are uncalibrated heuristics, not statistical probabilities.",
 ]
 
@@ -277,16 +277,22 @@ class EvidenceAuditorAgent:
                 "associated_claim_ids": e.associated_claim_ids,
                 "source_title": e.source_title,
                 "url": e.url if is_safe_http_url(e.url) else None,
+                "publisher_domain": e.publisher_domain,
+                "published_date": e.published_date,
                 "excerpt": e.excerpt,
                 "source_type": e.source_type,
                 "externally_retrieved": e.externally_retrieved,
+                "provenance": e.provenance,
+                "extraction_status": e.extraction_status,
             }
             for e in supplied
         ]
 
+        any_web_retrieved = any(e.externally_retrieved for e in supplied)
         prompt = (
-            "Audit each supplied evidence item against the relevant claims strictly based on the text provided.\n"
-            "Do NOT claim you opened any URL or verified external sources.\n"
+            "Audit each supplied or web-retrieved evidence item against the relevant claims strictly based on the text provided.\n"
+            "CRITICAL: A successfully retrieved URL does NOT prove a claim is true. "
+            "A search-result-only snippet is NOT full-page verification.\n"
             "Use ONLY exact claim_id and evidence_id values supplied.\n\n"
             f"<USER_QUESTION>\n{cleaned_question}\n</USER_QUESTION>\n\n"
             f"<CLAIMS>\n{json.dumps(claims_payload, ensure_ascii=False)}\n</CLAIMS>\n\n"
@@ -316,6 +322,7 @@ class EvidenceAuditorAgent:
         downgraded_no_excerpt = 0
         downgraded_wrong_claim = 0
         downgraded_unidentifiable = 0
+        excluded_unassigned_web: set[str] = set()
 
         for raw in draft.evidence_assessments:
             if raw.claim_id not in claim_map:
@@ -326,6 +333,11 @@ class EvidenceAuditorAgent:
                 continue
 
             ev = evidence_map[raw.evidence_id]
+            # Critical invariant: unassigned web-retrieved evidence MUST NOT influence
+            # any claim-specific assessment or consensus verdict.
+            if ev.provenance == "web_retrieved" and not ev.associated_claim_ids:
+                excluded_unassigned_web.add(ev.evidence_id)
+                continue
             safe_title, t_changed = sanitize_model_output_text(ev.source_title.strip())
             safe_excerpt: str | None = None
             if ev.excerpt and ev.excerpt.strip():
@@ -344,11 +356,25 @@ class EvidenceAuditorAgent:
 
             status: EvidenceAuditStatus = raw.verification_status
 
-            # Guardrail 1: independent URL/webpage verification is unavailable in Stage 3.
-            if safe_url:
+            # Guardrail 1: distinguish real page extraction vs snippet-only vs unverified URL.
+            is_extracted = ev.externally_retrieved and ev.extraction_status == "extracted"
+            if ev.externally_retrieved and ev.extraction_status in (
+                "search_result_only",
+                "extraction_failed",
+            ):
+                limitations.append(
+                    "Search-result snippet only; full page content was not extracted."
+                )
+                if status == "verified_support":
+                    status = "partial_support"
+            elif safe_url and not is_extracted:
                 limitations.append("Source URL was not fetched or independently verified.")
             elif ev.url and not safe_url:
                 limitations.append("Supplied URL was rejected because it is not a valid http(s) URL.")
+            elif is_extracted:
+                limitations.append(
+                    "Page content was retrieved via web provider; retrieval confirms availability, not truth."
+                )
 
             # Guardrail 2: citation associated with a different claim ID.
             if ev.associated_claim_ids and raw.claim_id not in ev.associated_claim_ids:
@@ -391,7 +417,14 @@ class EvidenceAuditorAgent:
                     source_identifiable=source_identifiable,
                     source_title=safe_title,
                     url=safe_url,
-                    url_verified=False,  # Always False in Stage 3 (no web fetching)
+                    canonical_url=ev.canonical_url or safe_url,
+                    publisher_domain=ev.publisher_domain,
+                    published_date=ev.published_date,
+                    retrieved_at=ev.retrieved_at,
+                    provenance=ev.provenance,
+                    extraction_status=ev.extraction_status,
+                    retrieval_verified=is_extracted,
+                    url_verified=is_extracted,
                     excerpt_available=excerpt_available,
                     excerpt=safe_excerpt,
                     verification_status=status,
@@ -418,6 +451,12 @@ class EvidenceAuditorAgent:
         if downgraded_wrong_claim:
             guardrail_notes.append(
                 f"Downgraded {downgraded_wrong_claim} mismatched claim-evidence attachment(s) to 'irrelevant'."
+            )
+        if excluded_unassigned_web:
+            guardrail_notes.append(
+                f"Preserved {len(excluded_unassigned_web)} unassigned web source(s) "
+                f"({sorted(excluded_unassigned_web)}) without reliable claim association; "
+                "excluded from claim-specific assessments and verdicts."
             )
         if downgraded_unidentifiable:
             guardrail_notes.append(
@@ -457,25 +496,29 @@ class EvidenceAuditorAgent:
             flagged_unknown_claim_ids=sorted(set(flagged_unknown_claims)),
             flagged_unknown_evidence_ids=sorted(set(flagged_unknown_evidence)),
             audit_limitations=AuditLimitations(
-                independent_source_verification_available=False,
-                web_retrieval_enabled=False,
+                independent_source_verification_available=any(a.retrieval_verified for a in assessments),
+                web_retrieval_enabled=any_web_retrieved,
                 confidence_is_calibrated_probability=False,
                 notes=_BASE_LIMITATION_NOTES + extra_notes,
             ),
             uncertainty=UncertaintyAssessment(
                 level=draft.uncertainty_level,
                 reasons=u_reasons
-                or ["Independent source verification is unavailable in Stage 3."],
+                or [
+                    "Web retrieval confirms source availability only, not factual correctness."
+                    if any_web_retrieved
+                    else "Independent source verification is unavailable for user-supplied items."
+                ],
                 missing_evidence=[
                     cs.claim_id
                     for cs in claim_summaries
                     if cs.overall_status in ("insufficient_evidence", "unverified_source")
                 ],
                 assumptions=[
-                    "Audited excerpts are assumed to be accurately quoted by the caller."
+                    "Retrieved or supplied excerpts reflect the source content available at audit time."
                 ],
                 recommended_checks=[
-                    "Independently fetch and verify primary source URLs before final acceptance."
+                    "Review primary source context directly before treating contested or high-stakes claims as settled."
                 ],
             ),
             status=status_value,
@@ -485,7 +528,7 @@ class EvidenceAuditorAgent:
                 latency_ms=call_meta.latency_ms,
                 attempts=call_meta.attempts,
                 timestamp=call_meta.timestamp,
-                external_retrieval_used=False,
+                external_retrieval_used=any_web_retrieved,
                 prompt_injection_signals=injection_signals,
                 sanitized_markup_detected=markup_detected,
                 guardrail_notes=guardrail_notes,

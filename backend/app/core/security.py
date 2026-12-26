@@ -60,8 +60,9 @@ _DANGEROUS_URI_RE = re.compile(
 )
 _ANY_RAW_HTML_TAG_RE = re.compile(r"<[a-zA-Z!/][^>]*>")
 
-# Google API key pattern (AIza...) plus generic Bearer/key query redaction.
+# Google API key (AIza...), Tavily API key (tvly-...), plus query/Bearer redaction.
 _GOOGLE_API_KEY_RE = re.compile(r"AIza[0-9A-Za-z\-_]{20,}")
+_TAVILY_API_KEY_RE = re.compile(r"tvly-[0-9A-Za-z\-_]{12,}")
 _QUERY_KEY_RE = re.compile(r"([?&](?:key|api_key|apiKey)=)[^&\s'\"]+", re.IGNORECASE)
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9\-_.~+/=]{12,}", re.IGNORECASE)
 
@@ -119,6 +120,7 @@ def redact_secrets(message: str, secrets: Iterable[str] = ()) -> str:
         if secret and len(secret) >= 6:
             redacted = redacted.replace(secret, "[REDACTED]")
     redacted = _GOOGLE_API_KEY_RE.sub("[REDACTED_API_KEY]", redacted)
+    redacted = _TAVILY_API_KEY_RE.sub("[REDACTED_API_KEY]", redacted)
     redacted = _QUERY_KEY_RE.sub(r"\1[REDACTED]", redacted)
     redacted = _BEARER_RE.sub(r"\1[REDACTED]", redacted)
     return redacted

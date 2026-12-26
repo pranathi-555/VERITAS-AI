@@ -18,6 +18,7 @@ from app.schemas.evidence_auditor import (
     EvidenceAuditResponse,
     EvidenceInputItem,
 )
+from app.schemas.retrieval import RetrievalConfig, RetrievalResult
 
 DEFAULT_SYNTHETIC_FALSE_CLAIM = (
     "SYNTHETIC TEST CLAIM: The Earth has three naturally occurring moons in stable orbit."
@@ -45,6 +46,7 @@ OverallDebateStatus = Literal[
 StageName = Literal[
     "debate",
     "researcher",
+    "evidence_retrieval",
     "challenger",
     "evidence_auditor",
     "consensus",
@@ -55,6 +57,7 @@ StageStatus = Literal["completed", "skipped", "failed", "cancelled"]
 AuditEventType = Literal[
     "debate_started",
     "adversarial_claim_injected",
+    "evidence_retrieved",
     "stage_completed",
     "stage_failed",
     "stage_skipped",
@@ -105,7 +108,13 @@ class StageExecutionSummary(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    stage_name: Literal["researcher", "challenger", "evidence_auditor", "consensus"]
+    stage_name: Literal[
+        "researcher",
+        "evidence_retrieval",
+        "challenger",
+        "evidence_auditor",
+        "consensus",
+    ]
     status: StageStatus
     latency_ms: float = Field(default=0.0, ge=0.0)
     attempts: int = Field(default=0, ge=0)
@@ -182,6 +191,10 @@ class DebateRequest(BaseModel):
         default_factory=AdversarialConfig,
         description="Optional adversarial test mode configuration (disabled by default).",
     )
+    retrieval: RetrievalConfig = Field(
+        default_factory=RetrievalConfig,
+        description="Optional web evidence retrieval configuration (disabled by default).",
+    )
 
     @field_validator("question")
     @classmethod
@@ -224,6 +237,7 @@ class DebateResponse(BaseModel):
     researcher_output: AgentResponse | None = None
     challenger_output: ChallengerResponse | None = None
     auditor_output: EvidenceAuditResponse | None = None
+    retrieval_result: RetrievalResult | None = None
     claims: list[ClaimItem] = Field(default_factory=list)
     challenges: list[ClaimChallenge] = Field(default_factory=list)
     evidence_assessments: list[EvidenceAssessment] = Field(default_factory=list)

@@ -15,6 +15,9 @@ Stage 3 endpoints:
 
 Stage 4 endpoint:
 - POST /api/v1/debate           -> Sequential debate orchestration + deterministic consensus
+
+Stage 7 endpoint:
+- POST /api/v1/evidence/search  -> Tavily web evidence search and safe content extraction
 """
 
 from datetime import datetime, timezone
@@ -106,4 +109,5 @@ def health_check() -> HealthResponse:
         timestamp=datetime.now(timezone.utc).isoformat(),
         gemini_configured=current.gemini_configured,
         gemini_model=current.gemini_model,
+        tavily_configured=current.tavily_configured,
     )

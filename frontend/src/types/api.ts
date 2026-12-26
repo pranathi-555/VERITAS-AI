@@ -35,6 +35,7 @@ export interface HealthResponse {
   timestamp: string;
   gemini_configured: boolean;
   gemini_model: string;
+  tavily_configured?: boolean;
   [key: string]: unknown;
 }
 
@@ -163,6 +164,13 @@ export interface EvidenceInputItem {
   excerpt: string | null;
   source_type: string;
   externally_retrieved: boolean;
+  canonical_url?: string | null;
+  publisher_domain?: string | null;
+  published_date?: string | null;
+  retrieved_at?: string | null;
+  provenance?: 'user_supplied' | 'web_retrieved';
+  extraction_status?: 'extracted' | 'search_result_only' | 'extraction_failed' | 'skipped' | 'not_applicable';
+  retrieval_verified?: boolean;
 }
 
 export interface EvidenceAssessment {
@@ -173,6 +181,13 @@ export interface EvidenceAssessment {
   source_identifiable: boolean;
   source_title: string;
   url?: string | null;
+  canonical_url?: string | null;
+  publisher_domain?: string | null;
+  published_date?: string | null;
+  retrieved_at?: string | null;
+  provenance?: 'user_supplied' | 'web_retrieved';
+  extraction_status?: 'extracted' | 'search_result_only' | 'extraction_failed' | 'skipped' | 'not_applicable';
+  retrieval_verified?: boolean;
   url_verified: boolean;
   excerpt_available: boolean;
   excerpt?: string | null;
@@ -243,8 +258,73 @@ export interface AdversarialInjectionRecord {
   [key: string]: unknown;
 }
 
+export interface RetrievalConfig {
+  enabled: boolean;
+  max_sources?: number;
+  extract_content?: boolean;
+  search_depth?: 'basic' | 'advanced';
+  search_individual_claims?: boolean;
+}
+
+export interface RetrievedEvidenceItem {
+  evidence_id: string;
+  source_title: string;
+  original_url: string;
+  canonical_url: string;
+  publisher_domain?: string | null;
+  published_date?: string | null;
+  retrieved_at: string;
+  snippet: string;
+  extracted_content?: string | null;
+  excerpt: string;
+  extraction_status: 'extracted' | 'search_result_only' | 'extraction_failed' | 'skipped';
+  provenance: 'web_retrieved' | 'user_supplied';
+  associated_claim_ids: string[];
+  relevance_score?: number | null;
+  url_verified: boolean;
+  limitations: string[];
+  prompt_injection_signals: string[];
+  sanitized_markup_detected: boolean;
+  [key: string]: unknown;
+}
+
+export interface RetrievalResult {
+  provider: string;
+  enabled: boolean;
+  status: 'completed' | 'partial' | 'unavailable' | 'failed' | 'skipped';
+  queries_executed: string[];
+  sources: RetrievedEvidenceItem[];
+  failed_urls: string[];
+  skipped_unsafe_urls: string[];
+  duplicate_urls_removed: number;
+  latency_ms: number;
+  warnings: string[];
+  error_code?: string | null;
+  error_message?: string | null;
+  [key: string]: unknown;
+}
+
+export interface EvidenceSearchRequest {
+  query: string;
+  max_results?: number;
+  extract_content?: boolean;
+  search_depth?: 'basic' | 'advanced';
+}
+
+export interface EvidenceSearchResponse {
+  request_id: string;
+  query: string;
+  retrieval_result: RetrievalResult;
+  [key: string]: unknown;
+}
+
 export interface StageExecutionSummary {
-  stage_name: 'researcher' | 'challenger' | 'evidence_auditor' | 'consensus';
+  stage_name:
+    | 'researcher'
+    | 'evidence_retrieval'
+    | 'challenger'
+    | 'evidence_auditor'
+    | 'consensus';
   status: StageStatus;
   latency_ms: number;
   attempts: number;
@@ -299,6 +379,7 @@ export interface DebateRequest {
   question: string;
   evidence_items: EvidenceInputItem[];
   adversarial: AdversarialConfig;
+  retrieval?: RetrievalConfig;
 }
 
 export interface DebateResponse {
@@ -309,6 +390,7 @@ export interface DebateResponse {
   researcher_output?: AgentResponse | null;
   challenger_output?: ChallengerResponse | null;
   auditor_output?: EvidenceAuditResponse | null;
+  retrieval_result?: RetrievalResult | null;
   claims: ClaimItem[];
   challenges: ClaimChallenge[];
   evidence_assessments: EvidenceAssessment[];

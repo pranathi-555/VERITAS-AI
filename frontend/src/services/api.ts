@@ -4,7 +4,11 @@ import type {
   DebateRequest,
   DebateResponse,
   EvidenceAssessment,
+  EvidenceSearchRequest,
+  EvidenceSearchResponse,
   HealthResponse,
+  RetrievalResult,
+  RetrievedEvidenceItem,
 } from '../types/api';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8010';
@@ -175,9 +179,27 @@ function ensureArray<T>(value: unknown): T[] {
  * Normalize optional/missing arrays and objects from a debate response
  * while preserving every unknown field returned by the backend.
  */
+function normalizeRetrievalResult(raw?: RetrievalResult | null): RetrievalResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    ...raw,
+    queries_executed: ensureArray<string>(raw.queries_executed),
+    sources: ensureArray<RetrievedEvidenceItem>(raw.sources).map((s) => ({
+      ...s,
+      associated_claim_ids: ensureArray<string>(s.associated_claim_ids),
+      limitations: ensureArray<string>(s.limitations),
+      prompt_injection_signals: ensureArray<string>(s.prompt_injection_signals),
+    })),
+    failed_urls: ensureArray<string>(raw.failed_urls),
+    skipped_unsafe_urls: ensureArray<string>(raw.skipped_unsafe_urls),
+    warnings: ensureArray<string>(raw.warnings),
+  };
+}
+
 export function normalizeDebateResponse(raw: DebateResponse): DebateResponse {
   return {
     ...raw,
+    retrieval_result: normalizeRetrievalResult(raw.retrieval_result),
     claims: ensureArray(raw.claims),
     challenges: ensureArray(raw.challenges),
     evidence_assessments: ensureArray<EvidenceAssessment>(raw.evidence_assessments).map((item) => ({
@@ -228,4 +250,41 @@ export async function submitDebate(
   }
   const raw = (await response.json()) as DebateResponse;
   return normalizeDebateResponse(raw);
+}
+
+export async function searchEvidence(
+  payload: EvidenceSearchRequest,
+  timeoutMs: number = 35_000,
+): Promise<EvidenceSearchResponse> {
+  const response = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/v1/evidence/search`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+    timeoutMs,
+  );
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const raw = (await response.json()) as EvidenceSearchResponse;
+  return {
+    ...raw,
+    retrieval_result: normalizeRetrievalResult(raw.retrieval_result) ?? {
+      provider: 'tavily',
+      enabled: true,
+      status: 'unavailable',
+      queries_executed: [],
+      sources: [],
+      failed_urls: [],
+      skipped_unsafe_urls: [],
+      duplicate_urls_removed: 0,
+      latency_ms: 0,
+      warnings: [],
+    },
+  };
 }

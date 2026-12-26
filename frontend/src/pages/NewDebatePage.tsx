@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, FlaskConical, Loader2, Plus, Send, Trash2 } from 'lucide-react';
+import { AlertCircle, FlaskConical, Globe, Loader2, Plus, Send, Trash2 } from 'lucide-react';
 import { ErrorBanner } from '../components/ErrorBanner';
 import type { ApiError } from '../services/api';
 import type { DebateRequest, EvidenceInputItem } from '../types/api';
@@ -35,6 +35,9 @@ export function NewDebatePage({
   const [adversarialEnabled, setAdversarialEnabled] = useState(initialAdversarialEnabled);
   const [injectedClaimText, setInjectedClaimText] = useState('');
   const [injectionReason, setInjectionReason] = useState('');
+  const [retrievalEnabled, setRetrievalEnabled] = useState(false);
+  const [maxSources, setMaxSources] = useState(5);
+  const [extractContent, setExtractContent] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const addEvidenceRow = () => {
@@ -136,6 +139,13 @@ export function NewDebatePage({
           : null,
         injection_reason: adversarialEnabled ? injectionReason.trim() || null : null,
       },
+      retrieval: {
+        enabled: retrievalEnabled,
+        max_sources: maxSources,
+        extract_content: extractContent,
+        search_depth: 'basic',
+        search_individual_claims: false,
+      },
     };
   };
 
@@ -205,6 +215,66 @@ export function NewDebatePage({
               {question.length} / {MAX_QUESTION_LEN}
             </span>
           </div>
+        </section>
+
+        {/* Web Evidence Retrieval (Tavily) */}
+        <section className="glass-panel rounded-2xl border-cyan-500/20 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 p-2 text-cyan-300">
+                <Globe className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-[family-name:var(--font-display)] text-base font-semibold text-white">
+                  Web Evidence Retrieval (Tavily)
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  When enabled, the backend searches the public web for real sources and
+                  extracts page content when available. Retrieved sources are treated as
+                  untrusted data and checked for availability — not proof that a claim is true.
+                </p>
+              </div>
+            </div>
+            <label className="relative inline-flex shrink-0 cursor-pointer items-center">
+              <input
+                type="checkbox"
+                checked={retrievalEnabled}
+                onChange={(e) => setRetrievalEnabled(e.target.checked)}
+                aria-label="Enable web evidence retrieval"
+                className="peer sr-only"
+              />
+              <div className="h-6 w-11 rounded-full border border-slate-600 bg-slate-800 transition peer-checked:border-cyan-400 peer-checked:bg-cyan-600 after:absolute after:top-0.5 after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-5" />
+            </label>
+          </div>
+
+          {retrievalEnabled && (
+            <div className="mt-5 flex flex-wrap items-center gap-5 border-t border-slate-800/80 pt-4 text-xs text-slate-300">
+              <label className="flex items-center gap-2">
+                <span>Max sources:</span>
+                <select
+                  aria-label="Maximum web sources"
+                  value={maxSources}
+                  onChange={(e) => setMaxSources(Number(e.target.value))}
+                  className="rounded-lg border border-slate-700 bg-[#050a1a] px-2.5 py-1.5 font-[family-name:var(--font-mono)] text-xs text-slate-100"
+                >
+                  {[1, 2, 3, 5, 8, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={extractContent}
+                  onChange={(e) => setExtractContent(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-cyan-500"
+                />
+                <span>Extract full page content when available</span>
+              </label>
+            </div>
+          )}
         </section>
 
         {/* Evidence Card */}

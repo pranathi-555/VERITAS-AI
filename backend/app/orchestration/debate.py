@@ -18,6 +18,9 @@ from app.agents.evidence_auditor import EvidenceAuditorAgent
 from app.agents.researcher import ResearcherAgent
 from app.consensus.engine import evaluate_consensus
 from app.core.security import redact_secrets, sanitize_model_output_text
+from app.retrieval.base import EvidenceRetrievalProvider
+from app.retrieval.matcher import associate_evidence_with_claims
+from app.retrieval.tavily import get_retrieval_provider
 from app.schemas.agents import AgentResponse, ClaimItem, EvidenceReference
 from app.schemas.challenger import ChallengerResponse
 from app.schemas.debate import (
@@ -33,6 +36,7 @@ from app.schemas.debate import (
     StageName,
 )
 from app.schemas.evidence_auditor import EvidenceAuditResponse, EvidenceInputItem
+from app.schemas.retrieval import RetrievalConfig, RetrievalResult, RetrievedEvidenceItem
 from app.services.gemini_client import GeminiError, GeminiService, get_gemini_service
 
 
@@ -51,19 +55,50 @@ def _safe_error_info(exc: BaseException) -> tuple[str, str]:
 
 
 def _to_evidence_references(items: list[EvidenceInputItem]) -> list[EvidenceReference]:
-    """Convert caller-supplied evidence items to EvidenceReference objects (always unverified)."""
+    """Convert supplied or retrieved evidence items to EvidenceReference objects."""
     return [
         EvidenceReference(
             evidence_id=e.evidence_id,
-            source_title=e.source_title or "Untitled caller-supplied source",
+            source_title=e.source_title or "Untitled source",
             url=e.url,
             snippet=(e.excerpt or "")[:500],
             source_type=e.source_type,
-            reliability_note="Caller-supplied; not independently verified in Stage 4.",
-            verified=False,
+            reliability_note=(
+                "Retrieved from web via Tavily (availability verified, not factual truth)."
+                if e.externally_retrieved and e.extraction_status == "extracted"
+                else "Search-result snippet only; full page not extracted."
+                if e.externally_retrieved
+                else "Caller-supplied; not independently verified."
+            ),
+            verified=e.externally_retrieved and e.extraction_status == "extracted",
         )
         for e in items
     ]
+
+
+def _retrieved_to_input_items(sources: list[RetrievedEvidenceItem]) -> list[EvidenceInputItem]:
+    """Convert Tavily-retrieved sources into EvidenceInputItem entries for the Auditor."""
+    converted: list[EvidenceInputItem] = []
+    for s in sources:
+        converted.append(
+            EvidenceInputItem(
+                evidence_id=s.evidence_id,
+                associated_claim_ids=list(s.associated_claim_ids),
+                source_title=s.source_title,
+                url=s.canonical_url or s.original_url,
+                canonical_url=s.canonical_url,
+                publisher_domain=s.publisher_domain,
+                published_date=s.published_date,
+                retrieved_at=s.retrieved_at,
+                excerpt=s.excerpt or None,
+                source_type="web",
+                externally_retrieved=True,
+                provenance="web_retrieved",
+                extraction_status=s.extraction_status if s.extraction_status != "skipped" else "search_result_only",
+                retrieval_verified=s.url_verified,
+            )
+        )
+    return converted
 
 
 class DebateOrchestrator:
@@ -76,11 +111,15 @@ class DebateOrchestrator:
         researcher_agent: ResearcherAgent | None = None,
         challenger_agent: ChallengerAgent | None = None,
         auditor_agent: EvidenceAuditorAgent | None = None,
+        retrieval_provider: EvidenceRetrievalProvider | None = None,
     ) -> None:
         shared = gemini_service if gemini_service is not None else get_gemini_service()
         self._researcher = researcher_agent or ResearcherAgent(gemini_service=shared)
         self._challenger = challenger_agent or ChallengerAgent(gemini_service=shared)
         self._auditor = auditor_agent or EvidenceAuditorAgent(gemini_service=shared)
+        self._retrieval = (
+            retrieval_provider if retrieval_provider is not None else get_retrieval_provider()
+        )
 
     def run_debate(
         self,
@@ -88,13 +127,15 @@ class DebateOrchestrator:
         question: str,
         evidence_items: list[EvidenceInputItem] | None = None,
         adversarial: AdversarialConfig | None = None,
+        retrieval: RetrievalConfig | None = None,
         request_id: str | None = None,
     ) -> DebateResponse:
-        """Execute Researcher -> (optional synthetic injection) -> Challenger -> Auditor -> Consensus."""
+        """Execute Researcher -> (optional adversarial/retrieval) -> Challenger -> Auditor -> Consensus."""
         debate_id = f"DBT-{uuid.uuid4().hex[:12]}"
         req_id = request_id or uuid.uuid4().hex
         supplied_evidence = list(evidence_items or [])
         adv_config = adversarial or AdversarialConfig(enabled=False)
+        ret_config = retrieval or RetrievalConfig(enabled=False)
 
         audit_trail: list[DebateAuditEvent] = []
         timeline: list[StageExecutionSummary] = []
@@ -265,10 +306,122 @@ class DebateOrchestrator:
                 claim_ids=[synth_id],
             )
 
+        # --- Optional Stage: Real Web Evidence Retrieval ---
+        retrieval_result: RetrievalResult | None = None
+        combined_evidence = list(supplied_evidence)
+        if ret_config.enabled:
+            queries = [question]
+            if ret_config.search_individual_claims:
+                for clm in working_researcher.claims:
+                    if clm.claim_id in synthetic_claim_ids:
+                        continue
+                    queries.append(clm.claim_text[:280])
+                    if len(queries) >= 3:
+                        break
+            ret_start = time.perf_counter()
+            try:
+                raw_ret = self._retrieval.retrieve(
+                    queries=queries,
+                    max_results=ret_config.max_sources,
+                    extract_content=ret_config.extract_content,
+                    search_depth=ret_config.search_depth,
+                )
+                ret_ms = raw_ret.latency_ms or round((time.perf_counter() - ret_start) * 1000.0, 2)
+                associated_sources = associate_evidence_with_claims(
+                    sources=raw_ret.sources,
+                    claims=working_researcher.claims,
+                    synthetic_claim_ids=synthetic_claim_ids,
+                )
+                retrieval_result = raw_ret.model_copy(update={"sources": associated_sources})
+                existing_ev_ids = {e.evidence_id for e in combined_evidence}
+                for ev_in in _retrieved_to_input_items(associated_sources):
+                    if ev_in.evidence_id not in existing_ev_ids:
+                        combined_evidence.append(ev_in)
+                        existing_ev_ids.add(ev_in.evidence_id)
+
+                stage_st = (
+                    "completed"
+                    if retrieval_result.status in ("completed", "partial")
+                    else "failed"
+                    if retrieval_result.status == "failed"
+                    else "skipped"
+                )
+                timeline.append(
+                    StageExecutionSummary(
+                        stage_name="evidence_retrieval",
+                        status=stage_st,
+                        latency_ms=ret_ms,
+                        attempts=1,
+                        model=retrieval_result.provider,
+                        error_code=retrieval_result.error_code,
+                        error_message=retrieval_result.error_message,
+                    )
+                )
+                ev_type = "evidence_retrieved" if associated_sources else (
+                    "stage_failed" if stage_st == "failed" else "stage_completed"
+                )
+                emit(
+                    "evidence_retrieval",
+                    ev_type,
+                    retrieval_result.status,
+                    f"Retrieved {len(associated_sources)} web source(s) via {retrieval_result.provider} "
+                    f"(status: {retrieval_result.status}).",
+                    claim_ids=sorted({cid for s in associated_sources for cid in s.associated_claim_ids}),
+                    duration_ms=ret_ms,
+                )
+                warnings.extend(f"[Retrieval] {w}" for w in retrieval_result.warnings)
+                unassigned = [s.evidence_id for s in associated_sources if not s.associated_claim_ids]
+                if unassigned:
+                    warnings.append(
+                        f"[Retrieval] {len(unassigned)} retrieved source(s) had no reliable claim "
+                        f"association ({unassigned}); preserved as unassigned and excluded from "
+                        "claim-specific consensus verdicts."
+                    )
+            except BaseException as exc:
+                if not isinstance(exc, (Exception, asyncio.CancelledError)):
+                    raise
+                ret_ms = round((time.perf_counter() - ret_start) * 1000.0, 2)
+                code, msg = _safe_error_info(exc)
+                st = "cancelled" if isinstance(exc, asyncio.CancelledError) else "failed"
+                retrieval_result = RetrievalResult(
+                    provider=getattr(self._retrieval, "provider_name", "tavily"),
+                    enabled=True,
+                    status="failed",
+                    queries_executed=queries,
+                    warnings=[msg],
+                    error_code=code,
+                    error_message=msg,
+                    latency_ms=ret_ms,
+                )
+                timeline.append(
+                    StageExecutionSummary(
+                        stage_name="evidence_retrieval",
+                        status=st,
+                        latency_ms=ret_ms,
+                        error_code=code,
+                        error_message=msg,
+                    )
+                )
+                emit(
+                    "evidence_retrieval",
+                    "stage_cancelled" if st == "cancelled" else "stage_failed",
+                    st,
+                    f"Evidence retrieval {st}: {msg} Continuing debate without retrieved sources.",
+                    duration_ms=ret_ms,
+                )
+                warnings.append(f"[Retrieval] Evidence retrieval {st}: {msg}")
+
         # --- Stage 2: Challenger Agent ---
         challenger_output: ChallengerResponse | None = None
         challenger_succeeded = False
-        evidence_refs = _to_evidence_references(supplied_evidence)
+        # Exclude unassigned web-retrieved sources from claim-level Challenger references
+        # while preserving them intact in `retrieval_result.sources`.
+        challenger_evidence_items = [
+            e
+            for e in combined_evidence
+            if not (e.provenance == "web_retrieved" and not e.associated_claim_ids)
+        ]
+        evidence_refs = _to_evidence_references(challenger_evidence_items)
         c_start = time.perf_counter()
         try:
             challenger_output = self._challenger.challenge(
@@ -324,7 +477,7 @@ class DebateOrchestrator:
                 question=question,
                 researcher_output=working_researcher,
                 challenger_output=challenger_output,
-                evidence_items=supplied_evidence,
+                evidence_items=combined_evidence,
                 request_id=req_id,
             )
             auditor_succeeded = True
@@ -453,9 +606,13 @@ class DebateOrchestrator:
         )
 
         all_limitations = list(consensus.limitations)
-        if not supplied_evidence:
+        if not combined_evidence:
             all_limitations.append(
                 "No external evidence items were supplied; verdicts honestly reflect insufficient evidence."
+            )
+        elif retrieval_result and retrieval_result.sources:
+            all_limitations.append(
+                "Web evidence retrieval confirms source availability only; it does not guarantee factual accuracy."
             )
 
         return DebateResponse(
@@ -466,6 +623,7 @@ class DebateOrchestrator:
             researcher_output=researcher_output,
             challenger_output=challenger_output,
             auditor_output=auditor_output,
+            retrieval_result=retrieval_result,
             claims=working_researcher.claims,
             challenges=challenger_output.challenges if challenger_output else [],
             evidence_assessments=auditor_output.evidence_assessments if auditor_output else [],

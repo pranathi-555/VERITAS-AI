@@ -246,7 +246,7 @@ const MOCK_DEBATE: DebateResponse = {
 };
 
 function mockFetchImpl(debateResponder: () => Promise<Response>) {
-  return vi.fn(async (input: RequestInfo | URL) => {
+  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/health')) {
       return new Response(JSON.stringify(MOCK_HEALTH), {
@@ -337,6 +337,10 @@ describe('VERITAS AI Frontend', () => {
     );
     expect(debateCalls).toHaveLength(1);
 
+    // Confirm retrieval.enabled defaults to false when not toggled
+    const debateBody = JSON.parse(String((debateCalls[0][1] as RequestInit | undefined)?.body ?? '{}'));
+    expect(debateBody.retrieval?.enabled).toBe(false);
+
     resolveDebate(
       new Response(JSON.stringify(MOCK_DEBATE), {
         status: 200,
@@ -352,7 +356,8 @@ describe('VERITAS AI Frontend', () => {
     // Evidence Explorer
     await user.click(screen.getAllByRole('button', { name: /Evidence Explorer/i })[0]);
     expect(screen.getByText('Cardiology Review 2025')).toBeInTheDocument();
-    expect(screen.getByText(/Supplied · URL Unverified/i)).toBeInTheDocument();
+    expect(screen.getByText('User Supplied')).toBeInTheDocument();
+    expect(screen.getByText('URL Unverified')).toBeInTheDocument();
     expect(screen.getByText(/reduced systolic BP by 5 mmHg/i)).toBeInTheDocument();
 
     // Verdicts screen
@@ -514,5 +519,193 @@ describe('VERITAS AI Frontend', () => {
     expect(normalized.warnings).toEqual([]);
     expect(normalized.consensus_summary).toEqual({});
     expect(normalized.future_backend_field).toBe('keep-me');
+  });
+
+  it('sends retrieval.enabled=false by default and true when toggled, rendering web evidence badges and safe links', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    const webDebate: DebateResponse = {
+      ...MOCK_DEBATE,
+      retrieval_result: {
+        provider: 'tavily',
+        enabled: true,
+        status: 'partial',
+        queries_executed: ['renewable energy vs coal'],
+        sources: [
+          {
+            evidence_id: 'WEB-001',
+            source_title: 'IPCC Energy Report',
+            original_url: 'https://www.ipcc.ch/report',
+            canonical_url: 'https://ipcc.ch/report',
+            publisher_domain: 'ipcc.ch',
+            published_date: '2024-03-01',
+            retrieved_at: '2026-12-26T17:00:00+00:00',
+            snippet: 'Renewables emit less over lifecycle.',
+            extracted_content: 'Full extracted page text about lifecycle emissions.',
+            excerpt: 'Full extracted page text about lifecycle emissions.',
+            extraction_status: 'extracted',
+            provenance: 'web_retrieved',
+            associated_claim_ids: ['CLM-001'],
+            url_verified: true,
+            limitations: [],
+            prompt_injection_signals: [],
+            sanitized_markup_detected: false,
+          },
+        ],
+        failed_urls: ['https://example.org/blocked'],
+        skipped_unsafe_urls: ['http://127.0.0.1:8010/'],
+        duplicate_urls_removed: 1,
+        latency_ms: 820,
+        warnings: ['One URL failed extraction.'],
+        error_message: 'One URL could not be extracted.',
+      },
+      evidence_assessments: [
+        {
+          assessment_id: 'AUD-W1',
+          claim_id: 'CLM-001',
+          evidence_id: 'WEB-001',
+          source_provided: true,
+          source_identifiable: true,
+          source_title: 'IPCC Energy Report',
+          url: 'https://ipcc.ch/report',
+          publisher_domain: 'ipcc.ch',
+          published_date: '2024-03-01',
+          provenance: 'web_retrieved',
+          extraction_status: 'extracted',
+          retrieval_verified: true,
+          url_verified: true,
+          excerpt_available: true,
+          excerpt: 'Full extracted page text about lifecycle emissions.',
+          verification_status: 'verified_support',
+          explanation: 'Extracted content supports lower lifecycle emissions.',
+          limitations: ['Retrieval confirms availability, not truth.'],
+          confidence: 0.88,
+        },
+        {
+          assessment_id: 'AUD-U1',
+          claim_id: 'CLM-001',
+          evidence_id: 'EV-002',
+          source_provided: true,
+          source_identifiable: true,
+          source_title: 'Snippet Only Article',
+          url: 'https://example.org/snippet',
+          provenance: 'web_retrieved',
+          extraction_status: 'search_result_only',
+          retrieval_verified: false,
+          url_verified: false,
+          excerpt_available: true,
+          excerpt: 'Short search snippet.',
+          verification_status: 'partial_support',
+          explanation: 'Snippet partially supports claim.',
+          limitations: ['Search-result snippet only.'],
+          confidence: 0.6,
+        },
+      ],
+    };
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify({ ...MOCK_HEALTH, tavily_configured: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/debate')) {
+        capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return new Response(JSON.stringify(webDebate), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /START A DEBATE/i }));
+    const retrievalToggle = screen.getByLabelText(/Enable web evidence retrieval/i);
+    expect(retrievalToggle).not.toBeChecked();
+    await user.click(retrievalToggle);
+    expect(retrievalToggle).toBeChecked();
+
+    await user.type(screen.getByLabelText(/Research Question/i), 'Renewables vs coal?');
+    await user.click(screen.getByRole('button', { name: /Launch Debate/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Web Evidence Retrieval \(tavily\)/i)).toBeInTheDocument();
+    });
+    expect((capturedBody as { retrieval?: { enabled: boolean } } | null)?.retrieval?.enabled).toBe(true);
+    expect(screen.getByText(/One URL could not be extracted\./i)).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Evidence Explorer/i })[0]);
+    expect(screen.getAllByText('Web Retrieved').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Page Content Extracted')).toBeInTheDocument();
+    expect(screen.getByText('Search Result Only')).toBeInTheDocument();
+    expect(screen.getByText('Supports Claim')).toBeInTheDocument();
+    expect(screen.getByText('Partially Supports')).toBeInTheDocument();
+    expect(screen.getByText(/^ipcc\.ch$/)).toBeInTheDocument();
+    expect(screen.getByText(/Published: 2024-03-01/)).toBeInTheDocument();
+
+    const extLink = screen.getByRole('link', { name: /https:\/\/ipcc\.ch\/report/i });
+    expect(extLink).toHaveAttribute('target', '_blank');
+    expect(extLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('displays unassigned badge for preserved unmatched web sources in Evidence Explorer', async () => {
+    const unmatchedDebate: DebateResponse = {
+      ...MOCK_DEBATE,
+      evidence_assessments: [],
+      retrieval_result: {
+        provider: 'tavily',
+        enabled: true,
+        status: 'completed',
+        queries_executed: ['solar vs coal'],
+        sources: [
+          {
+            evidence_id: 'WEB-999',
+            source_title: 'Unmatched Background Article',
+            original_url: 'https://example.org/background',
+            canonical_url: 'https://example.org/background',
+            publisher_domain: 'example.org',
+            retrieved_at: '2026-12-26T17:00:00+00:00',
+            snippet: 'Unrelated context snippet.',
+            extracted_content: null,
+            excerpt: 'Unrelated context snippet.',
+            extraction_status: 'search_result_only',
+            provenance: 'web_retrieved',
+            associated_claim_ids: [],
+            url_verified: false,
+            limitations: ['No reliable claim association found.'],
+            prompt_injection_signals: [],
+            sanitized_markup_detected: false,
+          },
+        ],
+        failed_urls: [],
+        skipped_unsafe_urls: [],
+        duplicate_urls_removed: 0,
+        latency_ms: 400,
+        warnings: [],
+      },
+    };
+    globalThis.fetch = mockFetchImpl(
+      async () =>
+        new Response(JSON.stringify(unmatchedDebate), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /START A DEBATE/i }));
+    await user.type(screen.getByLabelText(/Research Question/i), 'Solar vs coal?');
+    await user.click(screen.getByRole('button', { name: /Launch Debate/i }));
+    await waitFor(() => {
+      expect(screen.getByText('DBT-test123456')).toBeInTheDocument();
+    });
+    await user.click(screen.getAllByRole('button', { name: /Evidence Explorer/i })[0]);
+    expect(screen.getByText('Unmatched Background Article')).toBeInTheDocument();
+    expect(screen.getByText('Unassigned')).toBeInTheDocument();
+    expect(screen.getByText(/excluded from claim-specific consensus verdicts/i)).toBeInTheDocument();
   });
 });

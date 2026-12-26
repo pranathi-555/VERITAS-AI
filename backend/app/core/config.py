@@ -93,6 +93,17 @@ class Settings(BaseModel):
     research_max_question_length: int = Field(default=2000, ge=100, le=10000)
     rate_limit_rpm: int = Field(default=30, ge=1, le=1000)
 
+    # Tavily web evidence retrieval (backend-only; masked via SecretStr)
+    tavily_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""), repr=False)
+    tavily_base_url: str = Field(default="https://api.tavily.com")
+    tavily_timeout_seconds: int = Field(default=20, ge=1, le=120)
+    tavily_max_retries: int = Field(default=2, ge=0, le=4)
+    tavily_retry_initial_delay: float = Field(default=0.6, ge=0.0, le=15.0)
+    tavily_retry_max_delay: float = Field(default=6.0, ge=0.0, le=30.0)
+    tavily_max_results_per_debate: int = Field(default=5, ge=1, le=10)
+    tavily_max_extract_urls: int = Field(default=5, ge=1, le=10)
+    tavily_max_excerpt_chars: int = Field(default=3000, ge=200, le=4000)
+
     @property
     def gemini_configured(self) -> bool:
         """Return True only when a non-placeholder Gemini API key is set."""
@@ -101,6 +112,15 @@ class Settings(BaseModel):
     def get_gemini_api_key(self) -> str:
         """Return the raw API key for backend-only SDK initialization."""
         return self.gemini_api_key.get_secret_value().strip()
+
+    @property
+    def tavily_configured(self) -> bool:
+        """Return True only when a non-placeholder Tavily API key is set."""
+        return not is_placeholder_api_key(self.get_tavily_api_key())
+
+    def get_tavily_api_key(self) -> str:
+        """Return the raw Tavily API key for backend-only HTTP calls."""
+        return self.tavily_api_key.get_secret_value().strip()
 
     def masked_summary(self) -> dict[str, object]:
         """Return a log-safe dictionary of configuration without secret values."""
@@ -112,6 +132,9 @@ class Settings(BaseModel):
             "gemini_model": self.gemini_model,
             "gemini_timeout_seconds": self.gemini_timeout_seconds,
             "gemini_max_retries": self.gemini_max_retries,
+            "tavily_configured": self.tavily_configured,
+            "tavily_max_results_per_debate": self.tavily_max_results_per_debate,
+            "tavily_max_extract_urls": self.tavily_max_extract_urls,
             "research_max_question_length": self.research_max_question_length,
             "env_files_found": [
                 str(p.relative_to(ROOT_DIR))
@@ -144,4 +167,14 @@ def get_settings() -> Settings:
             os.getenv("RESEARCH_MAX_QUESTION_LENGTH", "2000")
         ),
         rate_limit_rpm=int(os.getenv("RATE_LIMIT_RPM", "30")),
+        tavily_api_key=SecretStr(os.getenv("TAVILY_API_KEY", "")),
+        tavily_base_url=os.getenv("TAVILY_BASE_URL", "https://api.tavily.com").strip().rstrip("/")
+        or "https://api.tavily.com",
+        tavily_timeout_seconds=int(os.getenv("TAVILY_TIMEOUT_SECONDS", "20")),
+        tavily_max_retries=int(os.getenv("TAVILY_MAX_RETRIES", "2")),
+        tavily_retry_initial_delay=float(os.getenv("TAVILY_RETRY_INITIAL_DELAY", "0.6")),
+        tavily_retry_max_delay=float(os.getenv("TAVILY_RETRY_MAX_DELAY", "6.0")),
+        tavily_max_results_per_debate=int(os.getenv("TAVILY_MAX_RESULTS_PER_DEBATE", "5")),
+        tavily_max_extract_urls=int(os.getenv("TAVILY_MAX_EXTRACT_URLS", "5")),
+        tavily_max_excerpt_chars=int(os.getenv("TAVILY_MAX_EXCERPT_CHARS", "3000")),
     )

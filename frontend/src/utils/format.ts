@@ -73,11 +73,11 @@ export const AUDIT_STATUS_META: Record<
   { label: string; badgeClass: string }
 > = {
   verified_support: {
-    label: 'Supports (Excerpt)',
+    label: 'Supports Claim',
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
   },
   partial_support: {
-    label: 'Partial Support',
+    label: 'Partially Supports',
     badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30',
   },
   contradicts_claim: {

@@ -30,3 +30,7 @@ class HealthResponse(BaseModel):
         description="Whether a non-placeholder GEMINI_API_KEY is available in the environment",
     )
     gemini_model: str = Field(..., examples=["gemini-3.5-flash-lite"])
+    tavily_configured: bool = Field(
+        default=False,
+        description="Whether a non-placeholder TAVILY_API_KEY is available in the environment",
+    )
