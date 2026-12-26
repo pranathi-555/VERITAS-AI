@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+from typing import Literal
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
 from app.agents.challenger import ChallengerAgent
 from app.agents.evidence_auditor import EvidenceAuditorAgent
 from app.agents.researcher import ResearcherAgent
 from app.core.config import get_settings
 from app.core.security import SlidingWindowRateLimiter
+from app.db.repository import (
+    DatabaseError,
+    get_debate_audit,
+    get_debate_claims,
+    get_debate_detail,
+    get_debate_evidence,
+    list_debates,
+    save_debate,
+)
+from app.db.session import get_db
 from app.orchestration.debate import DebateOrchestrator
 from app.retrieval.base import EvidenceRetrievalProvider
 from app.retrieval.tavily import get_retrieval_provider
@@ -24,6 +36,13 @@ from app.schemas.agents import (
 from app.schemas.challenger import ChallengeRequest, ChallengerResponse
 from app.schemas.debate import DebateRequest, DebateResponse
 from app.schemas.evidence_auditor import AuditRequest, EvidenceAuditResponse
+from app.schemas.history import (
+    DebateAuditResponse,
+    DebateClaimsResponse,
+    DebateDetailResponse,
+    DebateEvidenceResponse,
+    DebateListResponse,
+)
 from app.schemas.retrieval import EvidenceSearchRequest, EvidenceSearchResponse
 from app.services.gemini_client import (
     GeminiError,
@@ -237,12 +256,31 @@ def run_evidence_auditor_agent(
         return _error_response(err, req_id)
 
 
+def _db_error_response(err: DatabaseError, req_id: str) -> JSONResponse:
+    payload = SafeErrorResponse(
+        error_code=err.code,
+        message=err.safe_message,
+        request_id=req_id,
+        retryable=False,
+    )
+    return JSONResponse(
+        status_code=err.http_status,
+        content=payload.model_dump(),
+        headers={"X-Request-ID": req_id},
+    )
+
+
+_DEBATE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9\-_]{2,63}$"
+
+
 @router.post(
     "/debate",
     response_model=DebateResponse,
     responses={
+        409: {"model": SafeErrorResponse},
         422: {"model": SafeErrorResponse},
         429: {"model": SafeErrorResponse},
+        500: {"model": SafeErrorResponse},
     },
     summary="Run the full multi-agent debate and deterministic consensus workflow",
 )
@@ -251,20 +289,127 @@ def run_debate(
     request: Request,
     orchestrator: DebateOrchestrator = Depends(get_debate_orchestrator),
     limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),
+    db: Session = Depends(get_db),
 ):
-    """Execute Researcher -> Challenger -> Evidence Auditor -> Consensus sequentially."""
+    """Execute Researcher -> [Retrieval] -> Challenger -> Auditor -> Consensus and persist atomically."""
     limited = _check_rate_limit(request, limiter)
     if limited is not None:
         return limited
 
     req_id = _request_id_from(request)
-    return orchestrator.run_debate(
+    result = orchestrator.run_debate(
         question=body.question,
         evidence_items=body.evidence_items,
         adversarial=body.adversarial,
         retrieval=body.retrieval,
         request_id=req_id,
     )
+    try:
+        save_debate(db, result, supplied_evidence=body.evidence_items)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
+    return result
+
+
+@router.get(
+    "/debates",
+    response_model=DebateListResponse,
+    responses={422: {"model": SafeErrorResponse}, 500: {"model": SafeErrorResponse}},
+    summary="List persisted debate history (paginated)",
+    tags=["Stage 8 - Debate History"],
+)
+def list_saved_debates(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort: Literal["newest", "oldest"] = Query(default="newest"),
+    db: Session = Depends(get_db),
+):
+    req_id = _request_id_from(request)
+    try:
+        return list_debates(db, limit=limit, offset=offset, sort=sort)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
+
+
+@router.get(
+    "/debates/{debate_id}",
+    response_model=DebateDetailResponse,
+    responses={
+        404: {"model": SafeErrorResponse},
+        422: {"model": SafeErrorResponse},
+        500: {"model": SafeErrorResponse},
+    },
+    summary="Retrieve a complete saved debate without calling Gemini or Tavily",
+    tags=["Stage 8 - Debate History"],
+)
+def get_saved_debate(
+    request: Request,
+    debate_id: str = Path(..., pattern=_DEBATE_ID_PATTERN),
+    db: Session = Depends(get_db),
+):
+    req_id = _request_id_from(request)
+    try:
+        return get_debate_detail(db, debate_id)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
+
+
+@router.get(
+    "/debates/{debate_id}/audit",
+    response_model=DebateAuditResponse,
+    responses={404: {"model": SafeErrorResponse}, 500: {"model": SafeErrorResponse}},
+    summary="Retrieve ordered audit trail for a saved debate",
+    tags=["Stage 8 - Debate History"],
+)
+def get_saved_debate_audit(
+    request: Request,
+    debate_id: str = Path(..., pattern=_DEBATE_ID_PATTERN),
+    db: Session = Depends(get_db),
+):
+    req_id = _request_id_from(request)
+    try:
+        return get_debate_audit(db, debate_id)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
+
+
+@router.get(
+    "/debates/{debate_id}/evidence",
+    response_model=DebateEvidenceResponse,
+    responses={404: {"model": SafeErrorResponse}, 500: {"model": SafeErrorResponse}},
+    summary="Retrieve evidence sources (including unassigned) for a saved debate",
+    tags=["Stage 8 - Debate History"],
+)
+def get_saved_debate_evidence(
+    request: Request,
+    debate_id: str = Path(..., pattern=_DEBATE_ID_PATTERN),
+    db: Session = Depends(get_db),
+):
+    req_id = _request_id_from(request)
+    try:
+        return get_debate_evidence(db, debate_id)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
+
+
+@router.get(
+    "/debates/{debate_id}/claims",
+    response_model=DebateClaimsResponse,
+    responses={404: {"model": SafeErrorResponse}, 500: {"model": SafeErrorResponse}},
+    summary="Retrieve claims and verdicts for a saved debate",
+    tags=["Stage 8 - Debate History"],
+)
+def get_saved_debate_claims(
+    request: Request,
+    debate_id: str = Path(..., pattern=_DEBATE_ID_PATTERN),
+    db: Session = Depends(get_db),
+):
+    req_id = _request_id_from(request)
+    try:
+        return get_debate_claims(db, debate_id)
+    except DatabaseError as err:
+        return _db_error_response(err, req_id)
 
 
 @router.post(

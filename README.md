@@ -1,20 +1,22 @@
 # VERITAS AI
 **Adversarial Multi-Agent Intelligence and Evidence Verification System** *(PS 02 – Multi-Agent Debate & Consensus)*
 
-VERITAS AI evaluates factual questions through three independent AI agents (**Researcher**, **Challenger**, and **Evidence Auditor**), optional real web evidence retrieval (**Tavily**), and an explainable, deterministic claim-level consensus engine.
+VERITAS AI evaluates factual questions through three independent AI agents (**Researcher**, **Challenger**, and **Evidence Auditor**), optional real web evidence retrieval (**Tavily**), an explainable deterministic consensus engine, and local **SQLite** debate history persistence.
 
 ## Project Structure
 ```text
 VERITAS-AI/
 ├── .env.example          # Environment variable template (never commit .env)
-├── .gitignore            # Git ignore rules (excludes .env, venv, DBs, node_modules)
+├── .gitignore            # Excludes .env, venv, backend/data/, *.db, node_modules
 ├── README.md
 ├── backend/
-│   ├── requirements.txt  # Python dependencies
+│   ├── requirements.txt  # Python dependencies (incl. SQLAlchemy 2.x)
 │   ├── venv/             # Python virtual environment (local only)
+│   ├── data/             # Local SQLite database (auto-created, excluded from Git)
 │   ├── app/
-│   │   ├── main.py            # FastAPI entrypoint
+│   │   ├── main.py            # FastAPI entrypoint (runs idempotent DB init on startup)
 │   │   ├── core/              # Settings, env loading & security helpers
+│   │   ├── db/                # SQLAlchemy models, session PRAGMAs, migrations & repository
 │   │   ├── schemas/           # Pydantic v2 models
 │   │   ├── api/               # Versioned /api/v1 routes
 │   │   ├── agents/            # Researcher, Challenger & Evidence Auditor
@@ -22,48 +24,33 @@ VERITAS-AI/
 │   │   ├── orchestration/     # Sequential multi-agent debate orchestrator
 │   │   ├── consensus/         # Deterministic Python consensus engine
 │   │   └── services/          # Shared Google Gemini client service
-│   └── tests/                 # Automated pytest suite (mocked + opt-in live tests)
+│   └── tests/                 # Automated pytest suite (isolated temp SQLite DBs)
 └── frontend/                  # React 19 + TypeScript + Vite + Tailwind CSS UI
 ```
 
-## Implemented Endpoints (Stages 1–7)
+## Implemented Endpoints (Stages 1–8)
 - `GET /` — Service welcome and metadata
-- `GET /health` — Safe config readiness (`gemini_configured`, `tavily_configured`, model name; never exposes keys)
+- `GET /health` — Safe config readiness (`gemini_configured`, `tavily_configured`, model name)
 - `GET /docs` — Interactive Swagger UI documentation
 - `POST /api/v1/gemini/test` — Minimal live Gemini API connectivity check
-- `POST /api/v1/agents/research` — Researcher Agent (atomic claims, no fabricated citations)
-- `POST /api/v1/agents/challenge` — Challenger Agent (assumptions, counterarguments, ambiguity detection)
-- `POST /api/v1/agents/audit` — Evidence Auditor Agent (strict excerpt/source auditing)
-- `POST /api/v1/evidence/search` — Real web evidence search & extraction via Tavily
-- `POST /api/v1/debate` — Sequential debate workflow + optional web retrieval + adversarial mode + deterministic consensus
+- `POST /api/v1/agents/research` — Researcher Agent
+- `POST /api/v1/agents/challenge` — Challenger Agent
+- `POST /api/v1/agents/audit` — Evidence Auditor Agent
+- `POST /api/v1/evidence/search` — Tavily web evidence search & extraction
+- `POST /api/v1/debate` — Sequential debate workflow + atomic SQLite persistence
+- `GET /api/v1/debates` — Paginated debate history (`limit`, `offset`, `sort=newest|oldest`)
+- `GET /api/v1/debates/{debate_id}` — Reopen a complete saved debate (zero Gemini/Tavily calls)
+- `GET /api/v1/debates/{debate_id}/audit` — Ordered UTC audit events
+- `GET /api/v1/debates/{debate_id}/evidence` — Evidence sources (including unassigned)
+- `GET /api/v1/debates/{debate_id}/claims` — Claims with deterministic verdicts and assigned evidence IDs
 
-## Web Evidence Retrieval (Tavily — Stage 7)
-When enabled (`"retrieval": {"enabled": true}` on `/api/v1/debate` or via `/api/v1/evidence/search`), the backend:
-1. Calls Tavily's documented `POST /search` endpoint with bounded retries and timeouts.
-2. Deduplicates sources by canonical URL and rejects unsafe URLs (non-`http(s)`, `localhost`, loopback, private/link-local/reserved IPs, embedded credentials).
-3. Optionally calls `POST /extract` **only** on already-validated public URLs to retrieve page text.
-4. Treats all retrieved content as untrusted data (HTML neutralized, prompt-injection signals flagged).
-5. Associates retrieved sources with relevant claims deterministically without attaching unrelated pages to synthetic adversarial test claims.
-
-### Retrieval Verification vs. Factual Verification
-- **Retrieval verification** confirms only that a public URL existed and content/snippets were fetched at retrieval time.
-- It does **not** prove a claim is true.
-- Search-result-only snippets are labeled `Search Result Only` and downgraded from full-page `verified_support` to `partial_support` by the Evidence Auditor.
-
-### Local API Key Configuration
-Copy `.env.example` to `.env` (never commit `.env` or place API keys in `frontend/`):
-```env
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
-TAVILY_API_KEY=your_tavily_api_key_here
-```
-
-## Current Limitations
-- No database persistence yet (debates live in browser session memory).
-- Single-request sequential execution (not streaming).
-- Rate limiting is in-memory (single-process local/hackathon use).
-- Model confidence scores are uncalibrated heuristics and are not used as consensus votes.
-- Search-result snippets and extracted web pages reflect source availability at retrieval time only.
+## SQLite Persistence Architecture (Stage 8)
+- **Database file:** `backend/data/veritas_ai.db` (excluded from Git via `.gitignore`). Override with `DATABASE_URL` in `.env`.
+- **Engine & reliability:** SQLAlchemy 2.x with `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, and `PRAGMA busy_timeout = 5000`.
+- **Schema versioning:** Explicit idempotent `schema_migrations` runner (`app/db/migrations.py`) executes automatically inside FastAPI `lifespan` startup — zero manual setup required.
+- **Tables:** `schema_migrations`, `debates`, `claims`, `evidence_sources`, `claim_evidence_links`, `agent_assessments`, `audit_events`.
+- **Unassigned evidence invariant:** Unmatched web sources are persisted with `is_unassigned = true` and **zero** rows in `claim_evidence_links`, ensuring they are preserved for auditability without affecting claim-specific verdicts.
+- **No secrets stored:** API keys, `.env` values, and raw credentials are never written to the database.
 
 ## Running Backend, Frontend & Tests (Windows PowerShell)
 ```powershell
@@ -75,15 +62,19 @@ cd backend
 cd frontend
 npm run dev
 
-# Backend tests (mocked; live tests deselected by default)
+# Backend tests (uses isolated temp SQLite DBs; live tests deselected by default)
 cd backend
 .\venv\Scripts\python.exe -m pytest -v
-
-# Opt-in live Tavily test (consumes real credits)
-.\venv\Scripts\python.exe -m pytest -m live tests/test_tavily_live.py -v
 
 # Frontend tests & production build
 cd frontend
 npm test
 npm run build
 ```
+To inspect saved history directly: visit `http://127.0.0.1:8010/api/v1/debates` or open the Command Center at `http://localhost:5173/#/dashboard`.
+
+## Current Limitations
+- Single-node local SQLite persistence (no multi-instance Postgres/user auth yet).
+- Single-request sequential debate execution (not streaming).
+- Rate limiting is in-memory.
+- Retrieval confirms source availability only, not factual truth.

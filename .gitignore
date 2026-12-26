@@ -22,6 +22,7 @@ __pycache__/
 htmlcov/
 
 # Databases (SQLite)
+backend/data/
 *.db
 *.sqlite
 *.sqlite3

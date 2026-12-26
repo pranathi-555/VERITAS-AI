@@ -9,8 +9,18 @@ import { LandingPage } from './pages/LandingPage';
 import { LiveDebatePage } from './pages/LiveDebatePage';
 import { NewDebatePage } from './pages/NewDebatePage';
 import { VerdictsPage } from './pages/VerdictsPage';
-import { ApiError, submitDebate } from './services/api';
-import type { AppRoute, DebateRequest, DebateResponse } from './types/api';
+import {
+  ApiError,
+  fetchDebateDetail,
+  fetchDebateHistory,
+  submitDebate,
+} from './services/api';
+import type {
+  AppRoute,
+  DebateRequest,
+  DebateResponse,
+  PersistedDebateSummary,
+} from './types/api';
 
 const ROUTE_HASH: Record<AppRoute, string> = {
   landing: '#/',
@@ -31,7 +41,11 @@ function routeFromHash(hash: string): AppRoute {
 
 export function App() {
   const [route, setRoute] = useState<AppRoute>(() => routeFromHash(window.location.hash));
-  const [debates, setDebates] = useState<DebateResponse[]>([]);
+  const [history, setHistory] = useState<PersistedDebateSummary[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<ApiError | null>(null);
+
   const [activeDebate, setActiveDebate] = useState<DebateResponse | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
@@ -40,6 +54,30 @@ export function App() {
   const inFlightRef = useRef(false);
 
   const healthState = useBackendHealth();
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const data = await fetchDebateHistory({ limit: 20, offset: 0, sort: 'newest' });
+      setHistory(data.items);
+      setHistoryTotal(data.total);
+    } catch (err) {
+      setHistoryError(
+        err instanceof ApiError
+          ? err
+          : new ApiError({ message: 'Unable to load saved debate history.' }),
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (route === 'dashboard') {
+      void loadHistory();
+    }
+  }, [route, loadHistory]);
 
   useEffect(() => {
     const onHashChange = () => setRoute(routeFromHash(window.location.hash));
@@ -68,7 +106,7 @@ export function App() {
       try {
         const result = await submitDebate(payload);
         setActiveDebate(result);
-        setDebates((prev) => [result, ...prev.slice(0, 19)]);
+        void loadHistory();
       } catch (err) {
         const apiErr =
           err instanceof ApiError
@@ -77,6 +115,27 @@ export function App() {
         setSubmitError(apiErr);
       } finally {
         inFlightRef.current = false;
+        setIsSubmitting(false);
+      }
+    },
+    [navigate, loadHistory],
+  );
+
+  const handleOpenSavedDebate = useCallback(
+    async (debateId: string) => {
+      setIsSubmitting(true);
+      setSubmitError(null);
+      navigate('live-debate');
+      try {
+        const detail = await fetchDebateDetail(debateId);
+        setActiveDebate(detail.debate);
+      } catch (err) {
+        setSubmitError(
+          err instanceof ApiError
+            ? err
+            : new ApiError({ message: 'Unable to reopen saved debate.' }),
+        );
+      } finally {
         setIsSubmitting(false);
       }
     },
@@ -97,15 +156,6 @@ export function App() {
     navigate('new-debate');
   }, [navigate]);
 
-  const handleSelectDebate = useCallback(
-    (debate: DebateResponse) => {
-      setActiveDebate(debate);
-      setSubmitError(null);
-      navigate('live-debate');
-    },
-    [navigate],
-  );
-
   return (
     <MotionConfig reducedMotion="user">
       {route === 'landing' ? (
@@ -123,8 +173,12 @@ export function App() {
           {route === 'dashboard' && (
             <DashboardPage
               healthState={healthState}
-              debates={debates}
-              onSelectDebate={handleSelectDebate}
+              history={history}
+              historyTotal={historyTotal}
+              historyLoading={historyLoading}
+              historyError={historyError}
+              onRefreshHistory={() => void loadHistory()}
+              onOpenDebate={(id) => void handleOpenSavedDebate(id)}
               onNavigate={navigate}
             />
           )}

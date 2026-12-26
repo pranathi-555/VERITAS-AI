@@ -1,6 +1,8 @@
 import type {
   ClaimVerdict,
   DebateAuditEvent,
+  DebateDetailResponse,
+  DebateListResponse,
   DebateRequest,
   DebateResponse,
   EvidenceAssessment,
@@ -286,5 +288,46 @@ export async function searchEvidence(
       latency_ms: 0,
       warnings: [],
     },
+  };
+}
+
+export async function fetchDebateHistory(options?: {
+  limit?: number;
+  offset?: number;
+  sort?: 'newest' | 'oldest';
+}): Promise<DebateListResponse> {
+  const params = new URLSearchParams({
+    limit: String(options?.limit ?? 20),
+    offset: String(options?.offset ?? 0),
+    sort: options?.sort ?? 'newest',
+  });
+  const response = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/v1/debates?${params.toString()}`,
+    { method: 'GET', headers: { Accept: 'application/json' } },
+    HEALTH_TIMEOUT_MS,
+  );
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const raw = (await response.json()) as DebateListResponse;
+  return {
+    ...raw,
+    items: ensureArray(raw.items),
+  };
+}
+
+export async function fetchDebateDetail(debateId: string): Promise<DebateDetailResponse> {
+  const response = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/v1/debates/${encodeURIComponent(debateId)}`,
+    { method: 'GET', headers: { Accept: 'application/json' } },
+    HEALTH_TIMEOUT_MS,
+  );
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  const raw = (await response.json()) as DebateDetailResponse;
+  return {
+    ...raw,
+    debate: normalizeDebateResponse(raw.debate),
   };
 }

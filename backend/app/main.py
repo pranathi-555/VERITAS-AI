@@ -18,8 +18,16 @@ Stage 4 endpoint:
 
 Stage 7 endpoint:
 - POST /api/v1/evidence/search  -> Tavily web evidence search and safe content extraction
+
+Stage 8 endpoints (SQLite persistence):
+- GET /api/v1/debates                       -> Paginated debate history
+- GET /api/v1/debates/{debate_id}           -> Complete saved debate
+- GET /api/v1/debates/{debate_id}/audit     -> Ordered audit trail
+- GET /api/v1/debates/{debate_id}/evidence  -> Evidence including unassigned sources
+- GET /api/v1/debates/{debate_id}/claims    -> Claims with verdicts and links
 """
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import uuid
 
@@ -29,10 +37,20 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import router as v1_router
 from app.core.config import get_settings
+from app.db.migrations import init_db
+from app.db.session import get_engine
 from app.schemas.agents import SafeErrorResponse
 from app.schemas.system import HealthResponse, RootResponse
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize SQLite schema migrations cleanly on startup."""
+    init_db(get_engine())
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -43,6 +61,7 @@ app = FastAPI(
     version=settings.app_version,
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

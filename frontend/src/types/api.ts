@@ -405,6 +405,46 @@ export interface DebateResponse {
   [key: string]: unknown;
 }
 
+export interface PersistedDebateSummary {
+  debate_id: string;
+  request_id: string;
+  question: string;
+  overall_status: OverallDebateStatus;
+  overall_verdict: string;
+  adversarial_enabled: boolean;
+  retrieval_enabled: boolean;
+  claim_count: number;
+  evidence_count: number;
+  unassigned_evidence_count: number;
+  consensus_summary: Record<string, number>;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface DebateListResponse {
+  items: PersistedDebateSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  sort: 'newest' | 'oldest';
+  [key: string]: unknown;
+}
+
+export interface DebateDetailResponse {
+  debate_id: string;
+  overall_verdict: string;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+  adversarial_enabled: boolean;
+  retrieval_enabled: boolean;
+  debate: DebateResponse;
+  [key: string]: unknown;
+}
+
 export type AppRoute =
   | 'landing'
   | 'dashboard'

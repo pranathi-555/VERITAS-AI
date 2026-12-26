@@ -2,6 +2,7 @@ import {
   ArrowRight,
   BrainCircuit,
   History,
+  Loader2,
   PlusCircle,
   RefreshCw,
   Scale,
@@ -9,22 +10,56 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
-import { OverallStatusBadge } from '../components/StatusBadge';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { OverallStatusBadge, VerdictBadge } from '../components/StatusBadge';
 import type { BackendHealthState } from '../hooks/useBackendHealth';
-import type { AppRoute, DebateResponse } from '../types/api';
-import { formatUtcTime } from '../utils/format';
+import type { ApiError } from '../services/api';
+import type {
+  AppRoute,
+  PersistedDebateSummary,
+  VerdictStatus,
+} from '../types/api';
+import { formatUtcTime, humanizeLabel } from '../utils/format';
 
 interface DashboardPageProps {
   healthState: BackendHealthState;
-  debates: DebateResponse[];
-  onSelectDebate: (debate: DebateResponse) => void;
+  history: PersistedDebateSummary[];
+  historyTotal: number;
+  historyLoading: boolean;
+  historyError: ApiError | null;
+  onRefreshHistory: () => void;
+  onOpenDebate: (debateId: string) => void;
   onNavigate: (route: AppRoute) => void;
+}
+
+const VALID_VERDICTS = new Set<string>([
+  'accepted',
+  'rejected',
+  'contested',
+  'unresolved',
+  'insufficient_evidence',
+]);
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function DashboardPage({
   healthState,
-  debates,
-  onSelectDebate,
+  history,
+  historyTotal,
+  historyLoading,
+  historyError,
+  onRefreshHistory,
+  onOpenDebate,
   onNavigate,
 }: DashboardPageProps) {
   const ready = healthState.status === 'online' && Boolean(healthState.health?.gemini_configured);
@@ -49,7 +84,7 @@ export function DashboardPage({
       role: 'evidence-auditor-v1',
       icon: SearchCheck,
       accent: 'text-cyan-300 border-cyan-400/25 bg-cyan-500/10',
-      detail: 'Evaluates supplied excerpts honestly; flags unverified URLs.',
+      detail: 'Evaluates supplied & retrieved excerpts honestly; isolates unassigned sources.',
     },
     {
       name: 'Consensus Engine',
@@ -72,7 +107,7 @@ export function DashboardPage({
             Intelligence Overview
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Live backend readiness and session-only debate activity.
+            Live backend readiness and persisted SQLite debate history.
           </p>
         </div>
 
@@ -171,52 +206,93 @@ export function DashboardPage({
         </div>
       </section>
 
-      {/* Honest Recent Debates section */}
-      <section aria-label="Recent debates">
+      {/* Real API-backed SQLite debate history */}
+      <section aria-label="Debate history">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-[family-name:var(--font-display)] text-lg font-semibold text-white">
-            Session Debates
-          </h2>
-          <span className="text-xs text-slate-500">
-            Database persistence is not enabled yet — current browser session only.
-          </span>
+          <div>
+            <h2 className="font-[family-name:var(--font-display)] text-lg font-semibold text-white">
+              Saved Debate History
+            </h2>
+            <p className="text-xs text-slate-500">
+              {historyTotal > 0
+                ? `${historyTotal} saved debate(s) in SQLite — reopening never calls Gemini or Tavily.`
+                : 'Backed by local SQLite database — click any saved debate to reopen its original audit trail.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefreshHistory}
+            disabled={historyLoading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-cyan-400/40 disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${historyLoading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            Refresh History
+          </button>
         </div>
 
-        {debates.length === 0 ? (
+        {historyLoading && history.length === 0 ? (
+          <div
+            role="status"
+            className="glass-panel flex items-center justify-center gap-3 rounded-2xl px-6 py-12 text-sm text-slate-300"
+          >
+            <Loader2 className="h-4 w-4 animate-spin text-cyan-300" aria-hidden="true" />
+            Loading saved debate history…
+          </div>
+        ) : historyError ? (
+          <ErrorBanner error={historyError} onRetry={onRefreshHistory} />
+        ) : history.length === 0 ? (
           <EmptyState
             icon={History}
-            title="No debates in this session yet"
-            description="VERITAS AI does not display fake history or fabricated metrics. Start a real debate against the FastAPI backend to inspect live claims, challenges, audits, and verdicts."
+            title="No saved debates yet"
+            description="VERITAS AI stores completed and partial debates in SQLite without displaying fake history. Launch a debate to build your verifiable archive."
             actionLabel="Start Your First Debate"
             onAction={() => onNavigate('new-debate')}
           />
         ) : (
           <div className="space-y-3">
-            {debates.map((debate) => (
+            {history.map((item) => (
               <button
-                key={debate.debate_id}
+                key={item.debate_id}
                 type="button"
-                onClick={() => onSelectDebate(debate)}
+                onClick={() => onOpenDebate(item.debate_id)}
                 className="glass-panel glass-panel-hover flex w-full flex-col gap-3 rounded-2xl p-5 text-left sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-[family-name:var(--font-mono)] text-[11px] text-cyan-300">
-                      {debate.debate_id}
+                      {item.debate_id}
                     </span>
-                    <OverallStatusBadge status={debate.overall_status} />
-                    {debate.adversarial_mode_enabled && (
+                    <OverallStatusBadge status={item.overall_status} />
+                    {VALID_VERDICTS.has(item.overall_verdict) ? (
+                      <VerdictBadge verdict={item.overall_verdict as VerdictStatus} />
+                    ) : (
+                      <span className="rounded-full border border-slate-600/50 bg-slate-800/70 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-slate-300">
+                        {humanizeLabel(item.overall_verdict)}
+                      </span>
+                    )}
+                    {item.adversarial_enabled && (
                       <span className="rounded-full border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
-                        Adversarial Test
+                        Adversarial
+                      </span>
+                    )}
+                    {item.retrieval_enabled && (
+                      <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                        Web Retrieved
                       </span>
                     )}
                   </div>
                   <p className="mt-2 truncate text-sm font-medium text-slate-100">
-                    {debate.original_question}
+                    {item.question}
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    {debate.claims.length} claim(s) · {debate.evidence_assessments.length}{' '}
-                    audit assessment(s) · {debate.challenges.length} challenge(s)
+                    {formatShortDate(item.created_at)} · {item.claim_count} claim(s) ·{' '}
+                    {item.evidence_count} source(s)
+                    {item.unassigned_evidence_count > 0
+                      ? ` (${item.unassigned_evidence_count} unassigned)`
+                      : ''}
                   </p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />

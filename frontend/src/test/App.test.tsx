@@ -254,6 +254,12 @@ function mockFetchImpl(debateResponder: () => Promise<Response>) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    if (url.includes('/api/v1/debates?')) {
+      return new Response(
+        JSON.stringify({ items: [], total: 0, limit: 20, offset: 0, has_more: false, sort: 'newest' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     if (url.endsWith('/api/v1/debate')) {
       return debateResponder();
     }
@@ -289,7 +295,9 @@ describe('VERITAS AI Frontend', () => {
     await waitFor(() => {
       expect(screen.getByText(/FastAPI Backend Connected/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/No debates in this session yet/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/No saved debates yet/i)).toBeInTheDocument();
+    });
   });
 
   it('validates empty question, duplicate evidence IDs, and unsafe URLs', async () => {
@@ -707,5 +715,138 @@ describe('VERITAS AI Frontend', () => {
     expect(screen.getByText('Unmatched Background Article')).toBeInTheDocument();
     expect(screen.getByText('Unassigned')).toBeInTheDocument();
     expect(screen.getByText(/excluded from claim-specific consensus verdicts/i)).toBeInTheDocument();
+  });
+
+  it('loads saved debate history, shows error state on failure, and reopens a saved debate without calling POST /api/v1/debate', async () => {
+    const savedDetail = {
+      debate_id: 'DBT-saved001',
+      overall_verdict: 'accepted',
+      created_at: '2026-12-26T12:00:00+00:00',
+      updated_at: '2026-12-26T12:00:05+00:00',
+      completed_at: '2026-12-26T12:00:05+00:00',
+      adversarial_enabled: false,
+      retrieval_enabled: true,
+      debate: {
+        ...MOCK_DEBATE,
+        debate_id: 'DBT-saved001',
+        original_question: 'Saved debate question from SQLite?',
+        evidence_assessments: [],
+        retrieval_result: {
+          provider: 'tavily',
+          enabled: true,
+          status: 'completed',
+          queries_executed: ['Saved debate question from SQLite?'],
+          sources: [
+            {
+              evidence_id: 'WEB-S1',
+              source_title: 'Saved Unassigned Source',
+              original_url: 'https://example.org/saved',
+              canonical_url: 'https://example.org/saved',
+              publisher_domain: 'example.org',
+              retrieved_at: '2026-12-26T12:00:02+00:00',
+              snippet: 'Preserved snippet.',
+              excerpt: 'Preserved snippet.',
+              extraction_status: 'search_result_only',
+              provenance: 'web_retrieved',
+              associated_claim_ids: [],
+              url_verified: false,
+              limitations: ['Unassigned'],
+              prompt_injection_signals: [],
+              sanitized_markup_detected: false,
+            },
+          ],
+          failed_urls: [],
+          skipped_unsafe_urls: [],
+          duplicate_urls_removed: 0,
+          latency_ms: 250,
+          warnings: [],
+        },
+      },
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify({ ...MOCK_HEALTH, tavily_configured: true }), { status: 200 });
+      }
+      if (url.includes('/api/v1/debates?')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                debate_id: 'DBT-saved001',
+                request_id: 'req-s1',
+                question: 'Saved debate question from SQLite?',
+                overall_status: 'completed_with_limitations',
+                overall_verdict: 'accepted',
+                adversarial_enabled: false,
+                retrieval_enabled: true,
+                claim_count: 2,
+                evidence_count: 1,
+                unassigned_evidence_count: 1,
+                consensus_summary: { accepted: 1, insufficient_evidence: 1 },
+                created_at: '2026-12-26T12:00:00+00:00',
+                updated_at: '2026-12-26T12:00:05+00:00',
+              },
+            ],
+            total: 1,
+            limit: 20,
+            offset: 0,
+            has_more: false,
+            sort: 'newest',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/debates/DBT-saved001')) {
+        return new Response(JSON.stringify(savedDetail), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    globalThis.fetch = fetchMock;
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Command Center/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Saved debate question from SQLite?')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/1 unassigned/i)).toBeInTheDocument();
+
+    // Open saved debate — MUST NOT call POST /api/v1/debate
+    await user.click(screen.getByRole('button', { name: /Saved debate question from SQLite\?/i }));
+    await waitFor(() => {
+      expect(screen.getByText('DBT-saved001')).toBeInTheDocument();
+    });
+    const postDebateCalls = fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/api/v1/debate'));
+    expect(postDebateCalls).toHaveLength(0);
+
+    // Check unassigned evidence preserved in Evidence Explorer
+    await user.click(screen.getAllByRole('button', { name: /Evidence Explorer/i })[0]);
+    expect(screen.getByText('Saved Unassigned Source')).toBeInTheDocument();
+    expect(screen.getByText('Unassigned')).toBeInTheDocument();
+  });
+
+  it('displays API error state when saved debate history request fails', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify(MOCK_HEALTH), { status: 200 });
+      }
+      if (url.includes('/api/v1/debates?')) {
+        return new Response(
+          JSON.stringify({ error_code: 'database_read_error', message: 'Database read failed.' }),
+          { status: 500 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Command Center/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/Database read failed\./i);
+    });
   });
 });
